@@ -20,11 +20,11 @@ class MultiProviderCircuitBreaker(
             )
         }
 
-    fun isAvailable(providerKey: String): Boolean = !forProvider(providerKey).isOpen()
+    fun isAvailable(providerKey: String): Boolean = forProvider(providerKey).allowRequest()
 
     fun recordSuccess(providerKey: String) = forProvider(providerKey).recordSuccess()
 
     fun recordFailure(providerKey: String) = forProvider(providerKey).recordFailure()
 
-    fun resetAll() = breakers.values.forEach { it.reset() }
+    fun resetAll() = breakers.values.forEach { it.recordSuccess() }
 }

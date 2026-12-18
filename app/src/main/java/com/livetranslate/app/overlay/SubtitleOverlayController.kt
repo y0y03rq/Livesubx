@@ -387,6 +387,7 @@ class SubtitleOverlayController(
      * away immediately when shown (no need to wait out the 5s timer).
      */
     private fun onOverlayTapped() {
+        if (minimizedToBubble) { toggleMiniBubble(); return }
         if (suppressNextToggle) {
             suppressNextToggle = false
             return
