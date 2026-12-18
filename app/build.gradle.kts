@@ -109,7 +109,6 @@ kotlin {
 }
 
 dependencies {
-    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
     // Align with MIUIX 0.9.x (Compose Multiplatform 1.11 / Kotlin 2.4)
     val composeBom = platform("androidx.compose:compose-bom:2025.05.00")
     implementation(composeBom)
