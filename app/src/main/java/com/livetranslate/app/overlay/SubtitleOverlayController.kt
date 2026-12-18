@@ -67,6 +67,7 @@ class SubtitleOverlayController(
     private val onRestartRequested: () -> Unit = {},
     /** Long-press on ↻: full app relaunch (asks for a fresh screen-capture grant). */
     private val onRestartAppRequested: () -> Unit = {},
+    private val onLockStateChanged: (Boolean) -> Unit = {},
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var rootView: View? = null
@@ -98,6 +99,13 @@ class SubtitleOverlayController(
     private var adjustedYAtSettingsOpenPx = 0
     private var settingsPanelAddedPx = 0
     private var resizeHandle: View? = null
+    private var statusDot: View? = null
+    private var touchThroughLocked: Boolean = false
+    private var minimizedToBubble: Boolean = false
+    private var savedExpandedBounds: IntArray? = null // [x, y, w, h]
+    private var portraitBounds: IntArray? = null
+    private var landscapeBounds: IntArray? = null
+    private var lastOrientation: Int = android.content.res.Configuration.ORIENTATION_UNDEFINED
 
     /** Top control strip (grabber + close): reveal on tap, auto-hide when idle. */
     private val controlsHandler = Handler(Looper.getMainLooper())
@@ -233,7 +241,104 @@ class SubtitleOverlayController(
         applyTranscriptsToViews()
     }
 
+    fun setTouchThroughLocked(locked: Boolean) {
+        if (touchThroughLocked == locked) return
+        touchThroughLocked = locked
+        val params = layoutParams ?: return
+        val root = rootView ?: return
+        if (locked) {
+            if (minimizedToBubble) toggleMiniBubble()
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            if (settingsPanelOpen) {
+                settingsPanel?.visibility = View.GONE
+                settingsPanelOpen = false
+            }
+            controlsHandler.removeCallbacks(hideControlsRunnable)
+            hideControlsNow()
+            resizeHandle?.visibility = View.GONE
+        } else {
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            resizeHandle?.visibility = View.VISIBLE
+            revealControlsTemporarily()
+        }
+        runCatching { windowManager.updateViewLayout(root, params) }
+        onLockStateChanged(locked)
+    }
+
+    fun toggleMiniBubble() {
+        val params = layoutParams ?: return
+        val root = rootView ?: return
+        val density = context.resources.displayMetrics.density
+        minimizedToBubble = !minimizedToBubble
+        if (minimizedToBubble) {
+            savedExpandedBounds = intArrayOf(params.x, params.y, params.width, params.height)
+            if (settingsPanelOpen) {
+                settingsPanel?.visibility = View.GONE
+                settingsPanelOpen = false
+            }
+            inputView?.visibility = View.GONE
+            outputView?.visibility = View.VISIBLE
+            outputView?.text = "Sub"
+            resizeHandle?.visibility = View.GONE
+            hideControlsNow()
+            val bubblePx = (56 * density).roundToInt()
+            params.width = bubblePx
+            params.height = bubblePx
+        } else {
+            savedExpandedBounds?.let { b ->
+                params.x = b[0]; params.y = b[1]; params.width = b[2]; params.height = b[3]
+            }
+            inputView?.visibility = if (settings.bilingual) View.VISIBLE else View.GONE
+            resizeHandle?.visibility = View.VISIBLE
+            revealControlsTemporarily()
+        }
+        runCatching { windowManager.updateViewLayout(root, params) }
+    }
+
+    fun syncOrientationBounds() {
+        val params = layoutParams ?: return
+        val root = rootView ?: return
+        val orientation = context.resources.configuration.orientation
+        if (orientation == lastOrientation) return
+        val current = intArrayOf(params.x, params.y, params.width, params.height)
+        if (lastOrientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) {
+            portraitBounds = current
+        } else if (lastOrientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            landscapeBounds = current
+        }
+        val restored = if (orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            landscapeBounds
+        } else {
+            portraitBounds
+        }
+        lastOrientation = orientation
+        if (restored != null) {
+            params.x = restored[0]; params.y = restored[1]
+            params.width = restored[2]; params.height = restored[3]
+            runCatching { windowManager.updateViewLayout(root, params) }
+        }
+    }
+
+    fun updateStatusColor(color: Int) {
+        (statusDot?.background as? GradientDrawable)?.setColor(color)
+    }
+
+    fun showInterimTranscript(interimText: String) {
+        if (minimizedToBubble || interimText.isBlank()) return
+        outputView?.apply {
+            alpha = 0.70f
+            setTypeface(typeface, android.graphics.Typeface.ITALIC)
+            text = interimText
+        }
+    }
+
     fun updateTranscripts(input: String?, output: String?) {
+        syncOrientationBounds()
+        if (minimizedToBubble) return
+        outputView?.apply {
+            alpha = 1.0f
+            setTypeface(null, android.graphics.Typeface.NORMAL)
+        }
         if (input != null) inputText = input
         if (output != null) outputText = output
         applyTranscriptsToViews()
@@ -346,7 +451,8 @@ class SubtitleOverlayController(
     private fun scheduleControlsHide() {
         if (settingsPanelOpen) return
         controlsHandler.removeCallbacks(hideControlsRunnable)
-        controlsHandler.postDelayed(hideControlsRunnable, CONTROLS_AUTO_HIDE_MS)
+        val delayMs = settings.overlayAutoHideMs
+        if (delayMs > 0L) controlsHandler.postDelayed(hideControlsRunnable, delayMs.coerceIn(1_500L, 15_000L))
     }
 
     private fun cancelRowAnimations(row: View) {
@@ -589,6 +695,20 @@ class SubtitleOverlayController(
         }
 
         // Both controls use the same 40dp touch target and matching icon size.
+        val dot = View(context).apply {
+            val s = (10 * density).roundToInt()
+            layoutParams = LinearLayout.LayoutParams(s, s).apply {
+                marginStart = (4 * density).roundToInt()
+                marginEnd = (6 * density).roundToInt()
+            }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(15, 159, 110))
+            }
+        }
+        statusDot = dot
+        strip.addView(dot)
+
         val close = roundButton(
             "×", 16f, context.getString(R.string.overlay_close),
             tint = Color.argb(150, 220, 60, 60),
@@ -630,6 +750,20 @@ class SubtitleOverlayController(
         }
         tuneButton = tune
         strip.addView(tune)
+
+        val bubbleBtn = roundButton(
+            "–", 16f,
+            "ย่อหน้าต่างเป็นปุ่มกลม (พักซับโดยไม่ปิดสิทธิ์จับเสียง)",
+            tint = Color.argb(64, 255, 255, 255),
+        ) { toggleMiniBubble() }
+        strip.addView(bubbleBtn)
+
+        val lockBtn = roundButton(
+            "🔒", 16f,
+            "ล็อกหน้าต่างแบบกดทะลุ (ปลดล็อกได้จากแถบแจ้งเตือน)",
+            tint = Color.argb(72, 255, 193, 7),
+        ) { setTouchThroughLocked(true) }
+        strip.addView(lockBtn)
 
         val gear = roundButton("⚙", 16f, "เปิดการตั้งค่าแอป") { onSettingsRequested() }
         settingsButton = gear
@@ -1274,6 +1408,8 @@ class SubtitleOverlayController(
         (rootView?.background as? GradientDrawable)?.setColor(Color.argb(alpha, 0, 0, 0))
         inputView?.setTextSize(TypedValue.COMPLEX_UNIT_SP, settings.fontSizeSp * 0.9f)
         outputView?.setTextSize(TypedValue.COMPLEX_UNIT_SP, settings.fontSizeSp)
+        inputView?.setShadowLayer(4f, 0f, 2f, Color.argb(210, 0, 0, 0))
+        outputView?.setShadowLayer(5f, 0f, 2f, Color.argb(230, 0, 0, 0))
     }
 
     private fun applyTranscriptsToViews() {

@@ -562,6 +562,39 @@ fun SettingsScreen(
                         fontSize = 12.sp,
                         color = warnColor,
                     )
+                    GroupLabel("สลับโปรไฟล์ Prompt & Memory (1 แตะ)")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.livetranslate.app.data.BuiltInPromptProfiles.presets.take(2).forEach { p ->
+                            Button(
+                                onClick = {
+                                    viewModel.update {
+                                        it.copy(
+                                            translationSystemPrompt = p.systemPrompt,
+                                            translationSystemMemory = p.systemMemory,
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(),
+                            ) { Text(p.name, fontSize = 12.sp) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.livetranslate.app.data.BuiltInPromptProfiles.presets.drop(2).forEach { p ->
+                            Button(
+                                onClick = {
+                                    viewModel.update {
+                                        it.copy(
+                                            translationSystemPrompt = p.systemPrompt,
+                                            translationSystemMemory = p.systemMemory,
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(),
+                            ) { Text(p.name, fontSize = 12.sp) }
+                        }
+                    }
                     TextButton(text = "รีเซ็ต Prompt แปลเป็นค่าเริ่มต้น", onClick = { viewModel.update { it.copy(translationSystemPrompt = UserSettings.Defaults.DEFAULT_SYSTEM_PROMPT) } })
                     Hint("System Memory และ Prompt จะถูกบันทึกใน DataStore และส่งไปยังขั้นตอนที่เลือกจริง ส่วน API Key จัดเก็บใน EncryptedSharedPreferences")
                 } else {
@@ -704,6 +737,31 @@ fun SettingsScreen(
                     ) { Text("Import จากคลิปบอร์ด") }
                 }
                 if (!backupStatus.isNullOrBlank()) Hint(backupStatus.orEmpty())
+                GroupLabel("เวลาซ่อน Top Bar หน้าต่างลอยอัตโนมัติ (Auto-Hide)")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("2 วิ" to 2_000L, "3 วิ" to 3_000L, "5 วิ" to 5_000L, "เปิดตลอด" to 0L).forEach { (label, ms) ->
+                        val active = settings.overlayAutoHideMs == ms
+                        Button(
+                            onClick = { viewModel.update { it.copy(overlayAutoHideMs = ms) } },
+                            modifier = Modifier.weight(1f),
+                            colors = if (active) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+                        ) { Text(label, fontSize = 12.sp) }
+                    }
+                }
+                Button(
+                    onClick = {
+                        val srt = com.livetranslate.app.util.SrtExporter.buildSrt(bilingual = settings.bilingual)
+                        if (srt.isBlank()) {
+                            backupStatus = "⚠️ ยังไม่มีข้อความซับในรอบล่าสุดสำหรับสร้าง .srt"
+                        } else {
+                            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("livesubx_subtitles.srt", srt))
+                            backupStatus = "✅ คัดลอกซับ .srt (${com.livetranslate.app.util.SrtExporter.cueCount()} ประโยค) ลงคลิปบอร์ดแล้ว"
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(),
+                ) { Text("Export ซับเป็น .srt (พร้อม Timestamp)") }
                 Button(
                     onClick = { showLogViewer = true },
                     modifier = Modifier.fillMaxWidth(),

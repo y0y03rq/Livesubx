@@ -140,6 +140,9 @@ class SubtitleSessionService : Service() {
             ACTION_STOP -> {
                 stopEverything(AppStrings.get(R.string.status_stopped))
             }
+            ACTION_UNLOCK_OVERLAY -> {
+                overlay?.setTouchThroughLocked(false)
+            }
             ACTION_START -> {
                 val modeName = intent.getStringExtra(EXTRA_AUDIO_SOURCE)
                 // This app session is intended for live captions from on-device media playback.
@@ -1240,11 +1243,19 @@ class SubtitleSessionService : Service() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val unlockIntent = Intent(this, SubtitleSessionService::class.java).setAction(ACTION_UNLOCK_OVERLAY)
+        val unlockPi = PendingIntent.getService(
+            this,
+            2,
+            unlockIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         return NotificationCompat.Builder(this, LiveTranslateApp.CHANNEL_SUBTITLE)
             .setContentTitle(getString(R.string.notification_subtitle_running))
             .setContentText(getString(R.string.notification_subtitle_text))
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentIntent(openPi)
+            .addAction(0, "ปลดล็อกซับ", unlockPi)
             .addAction(0, getString(R.string.action_stop), stopPi)
             .setOngoing(true)
             .build()
@@ -1504,6 +1515,7 @@ class SubtitleSessionService : Service() {
         private const val CHINESE_LOCALE = "zh-CN"
         const val ACTION_START = "com.livetranslate.app.action.START_SUBTITLE"
         const val ACTION_STOP = "com.livetranslate.app.action.STOP_SUBTITLE"
+        const val ACTION_UNLOCK_OVERLAY = "com.livetranslate.app.action.UNLOCK_OVERLAY"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
         const val EXTRA_AUDIO_SOURCE = "audio_source"
