@@ -62,6 +62,11 @@ jobs:
         if: github.event_name != 'workflow_dispatch' || inputs.run_tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
+      - name: Download sherpa-onnx AAR
+        run: |
+          mkdir -p app/libs
+          curl -fSL -o app/libs/sherpa-onnx.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar
+
       - name: Build debug APK
         env:
           SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}

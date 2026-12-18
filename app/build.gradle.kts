@@ -36,6 +36,7 @@ android {
         versionName = (findProperty("VERSION_NAME") as String?) ?: "0.1.0"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     // Signing must be deterministic across CI runs (fresh VMs regenerate a
@@ -108,6 +109,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
     // Align with MIUIX 0.9.x (Compose Multiplatform 1.11 / Kotlin 2.4)
     val composeBom = platform("androidx.compose:compose-bom:2025.05.00")
     implementation(composeBom)
