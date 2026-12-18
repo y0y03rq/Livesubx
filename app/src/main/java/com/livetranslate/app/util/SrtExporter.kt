@@ -23,7 +23,7 @@ object SrtExporter {
     fun recordCue(sourceText: String, translatedText: String, durationMs: Long = 3_000L) = synchronized(lock) {
         val cleanTr = translatedText.trim()
         val cleanSrc = sourceText.trim()
-        if (cleanTr.isEmpty() && cleanSrc.isEmpty()) return
+        if (cleanTr.isEmpty() && cleanSrc.isEmpty()) return@synchronized
         if (sessionStartMs == 0L) sessionStartMs = System.currentTimeMillis()
         val nowOffset = (System.currentTimeMillis() - sessionStartMs).coerceAtLeast(0L)
         val prevEnd = cues.lastOrNull()?.endMs ?: 0L
