@@ -191,6 +191,7 @@ class SubtitleSessionService : Service() {
         reconnectAttempts = 0
         SessionBus.setStatus(SessionBus.Status.Starting, AppStrings.get(R.string.status_starting))
         SessionBus.clearExport()
+        com.livetranslate.app.util.SessionHistoryCache.flushToDisk(applicationContext)
         com.livetranslate.app.util.SrtExporter.startSession()
         com.livetranslate.app.util.SessionUsageTracker.reset()
         recentTranscripts.clear()
@@ -654,6 +655,8 @@ class SubtitleSessionService : Service() {
                             )
                             if (!stopping && subtitle.isNotBlank() && onTarget) {
                                 overlay?.updateStatusColor(android.graphics.Color.rgb(15, 159, 110))
+                                com.livetranslate.app.util.TranslationCache.put(recentTranscripts.lastOrNull().orEmpty(), subtitle)
+                                com.livetranslate.app.util.SessionHistoryCache.record(recentTranscripts.lastOrNull().orEmpty(), subtitle)
                                 com.livetranslate.app.util.SrtExporter.recordCue(
                                     sourceText = recentTranscripts.lastOrNull().orEmpty(),
                                     translatedText = subtitle,

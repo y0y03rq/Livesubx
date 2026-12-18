@@ -99,6 +99,12 @@ class SubtitleOverlayController(
     private var adjustedYAtSettingsOpenPx = 0
     private var settingsPanelAddedPx = 0
     private var resizeHandle: View? = null
+    private var opacityIndex: Int = 0
+    fun cycleBackgroundOpacity() {
+        opacityIndex = (opacityIndex + 1) % 3
+        val a = when (opacityIndex) { 0 -> 0.82f; 1 -> 0.42f; else -> 0.10f }
+        (rootView?.background as? android.graphics.drawable.GradientDrawable)?.setColor(android.graphics.Color.argb((a * 255).toInt(), 12, 16, 24))
+    }
     private var statusDot: View? = null
     private var touchThroughLocked: Boolean = false
     private var minimizedToBubble: Boolean = false
@@ -746,6 +752,9 @@ class SubtitleOverlayController(
         strip.addView(dragZone)
 
         // Quick controls remain inside the floating window: font size and background opacity.
+        val eyeBtn = roundButton("👁", 16f, "สลับความโปร่งใสพื้นหลัง (82% / 42% / 10%)") { cycleBackgroundOpacity() }
+        strip.addView(eyeBtn)
+
         val tune = roundButton("Aa", 16f, "ตั้งค่าด่วน: ขนาดตัวอักษรและพื้นหลัง") {
             toggleSettingsPanel(density)
         }
@@ -806,7 +815,7 @@ class SubtitleOverlayController(
         inputScroll = inScroll
 
         val input = TextView(context).apply {
-            setTextColor(Color.argb(200, 255, 255, 255))
+            setTextColor(Color.rgb(255, 224, 130))
             typeface = Typeface.DEFAULT
             setLineSpacing(0f, 1.15f)
             // No maxLines — grow and scroll
