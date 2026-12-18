@@ -20,6 +20,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -220,8 +221,9 @@ fun SubtitleScreen(
                         fontWeight = FontWeight.Bold,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
+                    val usage by com.livetranslate.app.util.SessionUsageTracker.usage.collectAsState()
                     Text(
-                        text = if (running) "● LIVE" else "● STANDBY",
+                        text = if (running) "● LIVE · ${usage.summaryText()}" else "● STANDBY",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (running) Booth.Success else MiuixTheme.colorScheme.onSurfaceVariantSummary,

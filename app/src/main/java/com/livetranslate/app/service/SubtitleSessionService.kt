@@ -188,6 +188,8 @@ class SubtitleSessionService : Service() {
         reconnectAttempts = 0
         SessionBus.setStatus(SessionBus.Status.Starting, AppStrings.get(R.string.status_starting))
         SessionBus.clearExport()
+        com.livetranslate.app.util.SrtExporter.startSession()
+        com.livetranslate.app.util.SessionUsageTracker.reset()
         recentTranscripts.clear()
         recentTranslations.clear()
         accumulatedInput.clear()
@@ -231,7 +233,7 @@ class SubtitleSessionService : Service() {
         val asrProvider = currentSettings.asrProvider.uppercase()
         val textProvider = currentSettings.textTranslationProvider.uppercase()
         val independentKeysReady = !independent || (
-            (when (asrProvider) { "CUSTOM" -> app.apiKeyStore.hasCustomApiKey(); "GROQ" -> app.apiKeyStore.hasGroqApiKey(); "GEMINI" -> app.apiKeyStore.hasApiKey(); else -> false }) &&
+            (when (asrProvider) { "CUSTOM" -> app.apiKeyStore.hasCustomApiKey(); "GROQ" -> app.apiKeyStore.hasGroqApiKey(); "GEMINI" -> app.apiKeyStore.hasApiKey(); "SENSEVOICE" -> true; else -> false }) &&
             (when (textProvider) { "CUSTOM" -> app.apiKeyStore.hasCustomApiKey(); "GROQ" -> app.apiKeyStore.hasGroqApiKey(); "GEMINI" -> app.apiKeyStore.hasApiKey(); else -> false })
         )
         val hasProviderKey = independentKeysReady && if (independent) true else when (currentSettings.translationProvider) {
@@ -434,6 +436,7 @@ class SubtitleSessionService : Service() {
                 when (currentSettings.asrProvider.uppercase()) {
                     "CUSTOM" -> app.apiKeyStore.getCustomApiKey()
                     "GEMINI" -> app.apiKeyStore.getApiKey()
+                    "SENSEVOICE" -> "OFFLINE_SENSEVOICE"
                     else -> app.apiKeyStore.getGroqApiKey()
                 }
             } else if (currentSettings.translationProvider != TranslationProvider.GEMINI) {
@@ -638,7 +641,7 @@ class SubtitleSessionService : Service() {
                             val subtitle = com.livetranslate.app.live.TargetLanguageGuard
                                 .stripPlaceholders(translated)
                             val onTarget = com.livetranslate.app.live.TargetLanguageGuard
-                                .accepts(subtitle, "th")
+                                .accepts(subtitle, currentSettings.targetLanguageCode)
                             if (!onTarget) Log.w(TAG, "Dropped non-Thai subtitle: ${subtitle.take(60)}")
                             diag(
                                 "result",
@@ -647,6 +650,11 @@ class SubtitleSessionService : Service() {
                                     " shown=$onTarget th=\"${subtitle.take(120)}\"",
                             )
                             if (!stopping && subtitle.isNotBlank() && onTarget) {
+                                overlay?.updateStatusColor(android.graphics.Color.rgb(15, 159, 110))
+                                com.livetranslate.app.util.SrtExporter.recordCue(
+                                    sourceText = recentTranscripts.lastOrNull().orEmpty(),
+                                    translatedText = subtitle,
+                                )
                                 appendTranscript(accumulatedOutput, subtitle)
                                 appendFull(fullOutput, subtitle)
                                 publishCaptionUpdate(inputChanged = false, outputChanged = true)
@@ -655,6 +663,7 @@ class SubtitleSessionService : Service() {
                             throw e
                         } catch (t: Throwable) {
                             consecutiveTranslationFailures++
+                            overlay?.updateStatusColor(android.graphics.Color.rgb(239, 68, 68))
                             Log.e(TAG, "Audio translation failed (consecutive=$consecutiveTranslationFailures)", t)
                             diag("error", "translation failed #$consecutiveTranslationFailures ${t.javaClass.simpleName}: ${t.message}")
                             // A failed request for one media chunk must not terminate
@@ -744,6 +753,8 @@ class SubtitleSessionService : Service() {
             else -> throw IllegalStateException("ASR Provider ไม่รองรับ: " + asr)
         }.trim()
         if (transcript.isBlank()) return ""
+        com.livetranslate.app.util.SessionUsageTracker.recordAsr(pcm.size)
+        overlay?.showInterimTranscript(transcript)
         appendTranscript(accumulatedInput, transcript)
         appendFull(fullInput, transcript)
         val context = recentTranscripts.toList().mapIndexed { index, source ->
@@ -770,6 +781,10 @@ class SubtitleSessionService : Service() {
             )
             else -> throw IllegalStateException("Translation Provider ไม่รองรับ: " + translator)
         }
+        com.livetranslate.app.util.SessionUsageTracker.recordTranslation(
+            inputChars = transcript.length + translationInstructions.length,
+            outputChars = translated.length,
+        )
         recentTranscripts.addLast(transcript)
         recentTranslations.addLast(translated)
         while (recentTranscripts.size > HYBRID_CONTEXT_LINES) recentTranscripts.removeFirst()
