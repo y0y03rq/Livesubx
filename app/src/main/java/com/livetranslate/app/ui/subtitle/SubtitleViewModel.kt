@@ -45,6 +45,43 @@ class SubtitleViewModel(
         settingsRepository.update { it.copy(audioSourceMode = mode) }
     }
 
+    suspend fun selectAsrModel(model: com.livetranslate.app.data.AiModelConfig) {
+        val provider = when (model.engineType) {
+            com.livetranslate.app.data.ModelEngineType.GEMINI_ONLINE -> "GEMINI"
+            com.livetranslate.app.data.ModelEngineType.GROQ_WHISPER -> "GROQ"
+            com.livetranslate.app.data.ModelEngineType.SENSEVOICE_LOCAL -> "SENSEVOICE"
+            else -> "CUSTOM"
+        }
+        settingsRepository.update {
+            it.copy(
+                independentAiPipelineEnabled = true,
+                selectedAsrModelId = model.id,
+                asrProvider = provider,
+                customBaseUrl = if (provider == "CUSTOM" && model.baseUrl.isNotBlank()) model.baseUrl else it.customBaseUrl,
+                customAsrModel = if (provider == "CUSTOM" && model.modelId.isNotBlank()) model.modelId else it.customAsrModel,
+                customTranscriptionPath = if (provider == "CUSTOM" && model.endpointPath.isNotBlank()) model.endpointPath else it.customTranscriptionPath,
+            )
+        }
+    }
+
+    suspend fun selectTranslatorModel(model: com.livetranslate.app.data.AiModelConfig) {
+        val provider = when (model.engineType) {
+            com.livetranslate.app.data.ModelEngineType.GEMINI_ONLINE -> "GEMINI"
+            com.livetranslate.app.data.ModelEngineType.GROQ_CHAT -> "GROQ"
+            else -> "CUSTOM"
+        }
+        settingsRepository.update {
+            it.copy(
+                independentAiPipelineEnabled = true,
+                selectedTranslatorModelId = model.id,
+                textTranslationProvider = provider,
+                customBaseUrl = if (provider == "CUSTOM" && model.baseUrl.isNotBlank()) model.baseUrl else it.customBaseUrl,
+                customTranslationModel = if (provider == "CUSTOM" && model.modelId.isNotBlank()) model.modelId else it.customTranslationModel,
+                customChatPath = if (provider == "CUSTOM" && model.endpointPath.isNotBlank()) model.endpointPath else it.customChatPath,
+            )
+        }
+    }
+
     fun exportLastSession() {
         val s = SessionBus.state.value
         if (!s.canExport) {

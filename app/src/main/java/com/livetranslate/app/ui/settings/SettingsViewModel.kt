@@ -167,6 +167,59 @@ class SettingsViewModel(
 
     fun clearTestResult() { _testResult.value = null }
 
+    fun getCustomModels(): List<com.livetranslate.app.data.AiModelConfig> =
+        com.livetranslate.app.data.BuiltInModels.decodeCustomModels(settings.value.customModelsJson)
+
+    fun addCustomModel(config: com.livetranslate.app.data.AiModelConfig, apiKey: String) {
+        if (apiKey.isNotBlank()) apiKeyStore.setModelApiKey(config.id, apiKey)
+        update { current ->
+            val list = com.livetranslate.app.data.BuiltInModels.decodeCustomModels(current.customModelsJson)
+                .filterNot { it.id == config.id } + config
+            current.copy(customModelsJson = com.livetranslate.app.data.BuiltInModels.encodeCustomModels(list))
+        }
+    }
+
+    fun removeCustomModel(id: String) {
+        apiKeyStore.removeModelApiKey(id)
+        update { current ->
+            val list = com.livetranslate.app.data.BuiltInModels.decodeCustomModels(current.customModelsJson)
+                .filterNot { it.id == id }
+            current.copy(customModelsJson = com.livetranslate.app.data.BuiltInModels.encodeCustomModels(list))
+        }
+    }
+
+    fun exportBackupJson(includeApiKeys: Boolean): String =
+        com.livetranslate.app.data.SettingsBackupManager.exportJson(
+            settings = settings.value,
+            customModels = getCustomModels(),
+            apiKeyStore = apiKeyStore,
+            includeApiKeys = includeApiKeys,
+        )
+
+    fun importBackupJson(rawJson: String): Result<String> {
+        val parsed = com.livetranslate.app.data.SettingsBackupManager.parseJson(rawJson)
+        return parsed.map { payload ->
+            payload.apiKeys.forEach { (id, key) -> apiKeyStore.setModelApiKey(id, key) }
+            update { current ->
+                current.copy(
+                    targetLanguageCode = payload.targetLanguageCode,
+                    fontSizeSp = payload.fontSizeSp,
+                    backgroundAlpha = payload.backgroundAlpha,
+                    bilingual = payload.bilingual,
+                    overlayAutoHideMs = payload.overlayAutoHideMs,
+                    selectedAsrModelId = payload.selectedAsrModelId,
+                    selectedTranslatorModelId = payload.selectedTranslatorModelId,
+                    customModelsJson = com.livetranslate.app.data.BuiltInModels.encodeCustomModels(payload.customModels),
+                    asrSystemMemory = payload.asrSystemMemory,
+                    asrSystemPrompt = payload.asrSystemPrompt,
+                    translationSystemMemory = payload.translationSystemMemory,
+                    translationSystemPrompt = payload.translationSystemPrompt,
+                )
+            }
+            "นำเข้าการตั้งค่าเรียบร้อย (${payload.customModels.size} Custom Models)"
+        }
+    }
+
     fun update(transform: (UserSettings) -> UserSettings) {
         viewModelScope.launch { settingsRepository.update(transform) }
     }

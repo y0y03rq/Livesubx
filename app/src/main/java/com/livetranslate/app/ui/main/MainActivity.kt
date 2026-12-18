@@ -295,6 +295,8 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onExport = { subtitleVm.exportLastSession() },
                                 canDrawOverlays = PermissionUtils.canDrawOverlays(this@MainActivity),
+                                onSelectAsr = { m -> scope.launch { subtitleVm.selectAsrModel(m) } },
+                                onSelectTranslator = { m -> scope.launch { subtitleVm.selectTranslatorModel(m) } },
                             )
                             else -> SettingsScreen(
                                 modifier = Modifier.fillMaxSize(),

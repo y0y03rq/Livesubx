@@ -305,15 +305,17 @@ class SubtitleSessionService : Service() {
             overlay = overlayController
             overlayController.show(currentSettings)
 
-            val client = LiveTranslateClient()
-            liveClient = client
+            val needsLiveWs = !currentSettings.independentAiPipelineEnabled &&
+                currentSettings.translationProvider == TranslationProvider.GEMINI &&
+                !currentSettings.geminiFlashTestMode
+            val client = if (needsLiveWs) LiveTranslateClient().also { liveClient = it } else null
 
             val player = if (currentSettings.translationProvider != TranslationProvider.GEMINI || currentSettings.geminiFlashTestMode) null else TranslatedAudioPlayer()
             audioPlayer = player
             applyTranslatedAudioEnabled()
             player?.setVolume(currentSettings.translatedVolume)
 
-            eventsJob = scope.launch {
+            if (client != null) eventsJob = scope.launch {
                 launch {
                     client.connectionState.collect { state ->
                         when (state) {
@@ -457,7 +459,7 @@ class SubtitleSessionService : Service() {
             )
                 return
             }
-            client.connect(
+            client?.connect(
                 LiveTranslateClient.SessionConfig(
                     endpoint = currentSettings.endpoint,
                     apiKey = key,

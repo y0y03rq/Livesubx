@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Live Translate</string>
+    <string name="app_name">Livesubx</string>
     <string name="notification_channel_subtitle">Subtitle session</string>
     <string name="notification_subtitle_running">Live subtitles running</string>
     <string name="notification_subtitle_text">Capturing system audio and translating</string>

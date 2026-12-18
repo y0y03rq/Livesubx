@@ -93,6 +93,14 @@ fun SettingsScreen(
     var revealKey by remember { mutableStateOf(false) }
     var revealGroqKey by remember { mutableStateOf(false) }
     var advancedOpen by remember { mutableStateOf(false) }
+    var showLogViewer by remember { mutableStateOf(false) }
+    var includeKeysInBackup by remember { mutableStateOf(false) }
+    var backupStatus by remember { mutableStateOf<String?>(null) }
+    var newModelName by remember { mutableStateOf("") }
+    var newModelBaseUrl by remember { mutableStateOf("https://api.openai.com/v1") }
+    var newModelId by remember { mutableStateOf("") }
+    var newModelApiKey by remember { mutableStateOf("") }
+    var newModelIsAsr by remember { mutableStateOf(false) }
 
     var endpointHydrated by remember { mutableStateOf(false) }
     var modelHydrated by remember { mutableStateOf(false) }
@@ -537,10 +545,98 @@ fun SettingsScreen(
                         Button(onClick = { viewModel.update { it.copy(asrSystemMemory = settings.asrSystemMemory, asrSystemPrompt = settings.asrSystemPrompt, translationSystemMemory = settings.translationSystemMemory, translationSystemPrompt = settings.translationSystemPrompt) } }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColorsPrimary()) { Text("บันทึก Memory / Prompt") }
                         TextButton(text = "ล้างทั้งหมด", onClick = { viewModel.update { it.copy(asrSystemMemory = "", asrSystemPrompt = "", translationSystemMemory = "", translationSystemPrompt = "") } })
                     }
+                    val totalPromptChars = settings.translationSystemMemory.length + settings.translationSystemPrompt.length
+                    val estTokens = (totalPromptChars / 3.5).toInt()
+                    val warnColor = when {
+                        totalPromptChars > 4000 -> Booth.Danger
+                        totalPromptChars > 1500 -> Booth.Warning
+                        else -> Booth.Success
+                    }
+                    Text(
+                        text = "ความยาวรวม: $totalPromptChars ตัวอักษร (~$estTokens tokens)" +
+                            when {
+                                totalPromptChars > 4000 -> " • ⚠️ ยาวมาก อาจทำให้ซับดีเลย์"
+                                totalPromptChars > 1500 -> " • ควรกระชับเพื่อลด Latency"
+                                else -> " • เหมาะสมสำหรับ Real-time"
+                            },
+                        fontSize = 12.sp,
+                        color = warnColor,
+                    )
                     TextButton(text = "รีเซ็ต Prompt แปลเป็นค่าเริ่มต้น", onClick = { viewModel.update { it.copy(translationSystemPrompt = UserSettings.Defaults.DEFAULT_SYSTEM_PROMPT) } })
                     Hint("System Memory และ Prompt จะถูกบันทึกใน DataStore และส่งไปยังขั้นตอนที่เลือกจริง ส่วน API Key จัดเก็บใน EncryptedSharedPreferences")
                 } else {
                     Hint("ปิดอยู่: แอปยังใช้ Pipeline เดิมตามตัวเลือก Gemini Live / Groq ด้านบน")
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------- Add Custom Model to Page 1 List
+        CategoryHeader("Add Custom AI Model", "เพิ่มโมเดลใหม่ + API Key เพื่อไปโชว์ในตัวเลือกหน้าแรก")
+        SectionCard {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChoiceTile("ตัวถอดเสียง (ASR)", "แสดงในหน้า 1", newModelIsAsr, Modifier.weight(1f)) { newModelIsAsr = true }
+                    ChoiceTile("ตัวแปลภาษา", "แสดงในหน้า 1", !newModelIsAsr, Modifier.weight(1f)) { newModelIsAsr = false }
+                }
+                OutlinedTextField(value = newModelName, onValueChange = { newModelName = it }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ชื่อโมเดล (เช่น Grok / Nemotron / MyAI)") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                OutlinedTextField(value = newModelBaseUrl, onValueChange = { newModelBaseUrl = it }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Base URL") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                OutlinedTextField(value = newModelId, onValueChange = { newModelId = it }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Model ID") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                OutlinedTextField(value = newModelApiKey, onValueChange = { newModelApiKey = it }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            if (newModelName.isNotBlank() && newModelId.isNotBlank()) {
+                                val role = if (newModelIsAsr) com.livetranslate.app.data.ModelRole.ASR else com.livetranslate.app.data.ModelRole.TRANSLATOR
+                                val path = if (newModelIsAsr) "/audio/transcriptions" else "/chat/completions"
+                                val cfg = com.livetranslate.app.data.AiModelConfig(
+                                    id = "custom_${System.currentTimeMillis()}",
+                                    displayName = newModelName.trim(),
+                                    role = role,
+                                    engineType = com.livetranslate.app.data.ModelEngineType.OPENAI_COMPATIBLE,
+                                    baseUrl = newModelBaseUrl.trim(),
+                                    endpointPath = path,
+                                    modelId = newModelId.trim(),
+                                )
+                                viewModel.addCustomModel(cfg, newModelApiKey.trim())
+                                newModelName = ""
+                                newModelId = ""
+                                newModelApiKey = ""
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    ) { Text("เพิ่มเข้า List หน้า 1") }
+                    Button(
+                        onClick = {
+                            viewModel.updateCustomApiKey(newModelApiKey.trim())
+                            viewModel.testCustomAiConnection(
+                                newModelBaseUrl.trim(),
+                                if (newModelIsAsr) "/audio/transcriptions" else "/chat/completions",
+                                newModelId.trim(),
+                            )
+                        },
+                        enabled = !testing && newModelId.isNotBlank() && newModelApiKey.isNotBlank(),
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(),
+                    ) { Text("เทสคีย์") }
+                }
+                val savedCustoms = remember(settings.customModelsJson) {
+                    com.livetranslate.app.data.BuiltInModels.decodeCustomModels(settings.customModelsJson)
+                }
+                if (savedCustoms.isNotEmpty()) {
+                    GroupLabel("Custom Models ที่เพิ่มไว้ (${savedCustoms.size})")
+                    savedCustoms.forEach { m ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${m.displayName} (${m.role.name})", fontWeight = FontWeight.Medium)
+                                Hint(m.modelId)
+                            }
+                            TextButton(text = "ลบ", onClick = { viewModel.removeCustomModel(m.id) })
+                        }
+                    }
                 }
             }
         }
@@ -577,6 +673,45 @@ fun SettingsScreen(
                     fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
+                SettingSwitchRow(
+                    title = "รวม API Key ในไฟล์ Backup",
+                    summary = "ปิดไว้เป็นค่าเริ่มต้นเพื่อความปลอดภัย (ห้ามแชร์ไฟล์หากเปิด)",
+                    checked = includeKeysInBackup,
+                    onCheckedChange = { includeKeysInBackup = it },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            val json = viewModel.exportBackupJson(includeKeysInBackup)
+                            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("livesubx_backup", json))
+                            backupStatus = "✅ คัดลอก Backup JSON ลงคลิปบอร์ดแล้ว"
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    ) { Text("Export Backup") }
+                    Button(
+                        onClick = {
+                            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                            val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            backupStatus = viewModel.importBackupJson(clip).fold(
+                                onSuccess = { "✅ $it" },
+                                onFailure = { "❌ นำเข้าไม่สำเร็จ: ${it.message}" },
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(),
+                    ) { Text("Import จากคลิปบอร์ด") }
+                }
+                if (!backupStatus.isNullOrBlank()) Hint(backupStatus.orEmpty())
+                Button(
+                    onClick = { showLogViewer = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(),
+                ) { Text("เปิดดู Log File (Copy ได้)") }
+                if (showLogViewer) {
+                    LogViewerDialog(onDismiss = { showLogViewer = false })
+                }
                 TextButton(
                     text = stringResource(R.string.settings_copy_diagnostics),
                     onClick = {

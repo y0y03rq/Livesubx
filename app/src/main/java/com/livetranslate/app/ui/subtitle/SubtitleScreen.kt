@@ -63,11 +63,28 @@ fun SubtitleScreen(
     onRestart: () -> Unit,
     onExport: () -> Unit,
     canDrawOverlays: Boolean,
+    onSelectAsr: (com.livetranslate.app.data.AiModelConfig) -> Unit = {},
+    onSelectTranslator: (com.livetranslate.app.data.AiModelConfig) -> Unit = {},
 ) {
     val running = session.status == SessionBus.Status.Running ||
         session.status == SessionBus.Status.Starting
 
     var showTargetPicker by remember { mutableStateOf(false) }
+    var showAsrPicker by remember { mutableStateOf(false) }
+    var showTranslatorPicker by remember { mutableStateOf(false) }
+    val customModels = remember(settings.customModelsJson) {
+        com.livetranslate.app.data.BuiltInModels.decodeCustomModels(settings.customModelsJson)
+    }
+    val allAsrModels = remember(customModels) {
+        com.livetranslate.app.data.BuiltInModels.defaultAsrModels +
+            customModels.filter { it.role == com.livetranslate.app.data.ModelRole.ASR }
+    }
+    val allTranslatorModels = remember(customModels) {
+        com.livetranslate.app.data.BuiltInModels.defaultTranslatorModels +
+            customModels.filter { it.role == com.livetranslate.app.data.ModelRole.TRANSLATOR }
+    }
+    val activeAsr = allAsrModels.firstOrNull { it.id == settings.selectedAsrModelId } ?: allAsrModels.first()
+    val activeTranslator = allTranslatorModels.firstOrNull { it.id == settings.selectedTranslatorModelId } ?: allTranslatorModels.first()
 
     val (statusLabel, tone) = when (session.status) {
         SessionBus.Status.Idle -> stringResource(R.string.status_idle) to StatusTone.Idle
@@ -258,6 +275,23 @@ fun SubtitleScreen(
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LanguageChip(
+                        title = "AI ถอดเสียง (ASR)",
+                        value = activeAsr.displayName,
+                        onClick = { if (!running) showAsrPicker = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                    LanguageChip(
+                        title = "AI แปลภาษา",
+                        value = activeTranslator.displayName,
+                        onClick = { if (!running) showTranslatorPicker = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
 
@@ -391,6 +425,92 @@ fun SubtitleScreen(
         }
 
         Spacer(modifier = Modifier.height(24.dp))
+    }
+
+    if (showAsrPicker) {
+        ModalBottomSheet(
+            onDismissRequest = { showAsrPicker = false },
+            containerColor = MiuixTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(modifier = Modifier.padding(bottom = 24.dp)) {
+                Text(
+                    text = "เลือก AI ถอดเสียง (ASR)",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+                allAsrModels.forEach { m ->
+                    val sel = m.id == activeAsr.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onSelectAsr(m)
+                                showAsrPicker = false
+                            }
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = m.displayName,
+                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (sel) Booth.Accent else MiuixTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = if (m.isOffline) "Offline · ดาวน์โหลดลงเครื่อง" else m.modelId,
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        if (sel) Text("✓", color = Booth.Accent, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTranslatorPicker) {
+        ModalBottomSheet(
+            onDismissRequest = { showTranslatorPicker = false },
+            containerColor = MiuixTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(modifier = Modifier.padding(bottom = 24.dp)) {
+                Text(
+                    text = "เลือก AI แปลภาษา",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+                allTranslatorModels.forEach { m ->
+                    val sel = m.id == activeTranslator.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onSelectTranslator(m)
+                                showTranslatorPicker = false
+                            }
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = m.displayName,
+                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (sel) Booth.Accent else MiuixTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = m.modelId.ifBlank { m.baseUrl },
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        if (sel) Text("✓", color = Booth.Accent, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 
     if (showTargetPicker) {
