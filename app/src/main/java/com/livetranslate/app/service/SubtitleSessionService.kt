@@ -92,6 +92,7 @@ class SubtitleSessionService : Service() {
     private val flashTranslationClient = GeminiFlashTranslationClient()
     private val groqTranslationClient = GroqTranslationClient()
     private val customAiClient = CustomAiClient()
+    private var senseVoiceClient: com.livetranslate.app.live.SenseVoiceLocalClient? = null
     // Open on the first failure and stay open for 2 min: for live subtitles every retry of a
     // flaky Gemini costs seconds, while Groq Chat is already fast enough on its own.
     private val geminiCircuitBreaker = com.livetranslate.app.live.ProviderCircuitBreaker(
