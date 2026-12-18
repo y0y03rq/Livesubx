@@ -162,7 +162,9 @@ class SubtitleSessionService : Service() {
                         // launched via startForegroundService (API 26+).
                         startAsForeground()
                         SessionBus.setStatus(SessionBus.Status.Error, AppStrings.get(R.string.error_projection_denied))
-                        stopSelf()
+                        senseVoiceClient?.release()
+        senseVoiceClient = null
+        stopSelf()
                     } else {
                         startSession(resultCode, data)
                     }
