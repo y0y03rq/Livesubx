@@ -539,18 +539,14 @@ class SubtitleOverlayController(
     }
 
     private fun screenMetrics(): Triple<Int, Int, Float> {
+        // Overlay coordinates are display-relative, not activity-window-relative.
+        // Use the full physical display size so landscape dragging can reach both
+        // sides of the screen instead of being clamped to the app's half-width bounds.
         val density = context.resources.displayMetrics.density
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = windowManager.currentWindowMetrics.bounds
-            Triple(bounds.width(), bounds.height(), density)
-        } else {
-            @Suppress("DEPRECATION")
-            val display = windowManager.defaultDisplay
-            val real = android.util.DisplayMetrics()
-            @Suppress("DEPRECATION")
-            display.getRealMetrics(real)
-            Triple(real.widthPixels, real.heightPixels, density)
-        }
+        val real = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(real)
+        return Triple(real.widthPixels, real.heightPixels, density)
     }
 
     private fun clampWidth(width: Int, screenW: Int): Int {
@@ -646,9 +642,9 @@ class SubtitleOverlayController(
         }
         container = column
 
-        // Top control strip: close + restart stay at the upper-left for quick access.
-        // The remaining drag zone keeps the window movable without covering the buttons.
-        val rowHeight = (48 * density).roundToInt()
+        // Compact top control strip. The drag zone occupies free space on the left;
+        // action buttons stay grouped at the upper-right with Close at the far edge.
+        val rowHeight = (40 * density).roundToInt()
         grabberRowHeightPx = rowHeight
         val grabberRow = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -673,7 +669,7 @@ class SubtitleOverlayController(
             tint: Int = Color.argb(46, 255, 255, 255),
             onClick: (TextView) -> Unit,
         ): TextView = TextView(context).apply {
-            val size = (40 * density).roundToInt()
+            val size = (32 * density).roundToInt()
             layoutParams = LinearLayout.LayoutParams(size, size).apply {
                 marginStart = (2 * density).roundToInt()
                 marginEnd = (2 * density).roundToInt()
@@ -701,7 +697,7 @@ class SubtitleOverlayController(
             }
         }
 
-        // Both controls use the same 40dp touch target and matching icon size.
+        // Compact 32dp visual controls retain a comfortable clickable target.
         val dot = View(context).apply {
             val s = (10 * density).roundToInt()
             layoutParams = LinearLayout.LayoutParams(s, s).apply {
@@ -715,26 +711,6 @@ class SubtitleOverlayController(
         }
         statusDot = dot
         strip.addView(dot)
-
-        val close = roundButton(
-            "×", 16f, context.getString(R.string.overlay_close),
-            tint = Color.argb(150, 220, 60, 60),
-        ) { onCloseRequested() }
-        closeButton = close
-        strip.addView(close)
-
-        val restart = roundButton(
-            "↻", 16f,
-            "เริ่มการแปลใหม่ทันที (กดค้างเพื่อรีสตาร์ทแอป)",
-            tint = Color.argb(170, 42, 112, 230),
-        ) { onRestartRequested() }.apply {
-            setOnLongClickListener {
-                suppressNextToggle = true
-                onRestartAppRequested()
-                true
-            }
-        }
-        strip.addView(restart)
 
         // Drag zone fills the space between left-side controls and quick settings.
         val dragZone = FrameLayout(context).apply {
@@ -778,6 +754,26 @@ class SubtitleOverlayController(
         val gear = roundButton("⚙", 16f, "เปิดการตั้งค่าแอป") { onSettingsRequested() }
         settingsButton = gear
         strip.addView(gear)
+
+        val close = roundButton(
+            "×", 16f, context.getString(R.string.overlay_close),
+            tint = Color.argb(150, 220, 60, 60),
+        ) { onCloseRequested() }
+        closeButton = close
+        strip.addView(close)
+
+        val restart = roundButton(
+            "↻", 16f,
+            "เริ่มการแปลใหม่ทันที (กดค้างเพื่อรีสตาร์ทแอป)",
+            tint = Color.argb(170, 42, 112, 230),
+        ) { onRestartRequested() }.apply {
+            setOnLongClickListener {
+                suppressNextToggle = true
+                onRestartAppRequested()
+                true
+            }
+        }
+        strip.addView(restart)
 
         grabberRow.addView(strip)
 
