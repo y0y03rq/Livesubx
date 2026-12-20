@@ -44,7 +44,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -89,14 +88,9 @@ fun SettingsScreen(
     val testResult by viewModel.testResult.collectAsStateWithLifecycle()
     val testing by viewModel.testing.collectAsStateWithLifecycle()
 
-    var endpointField by remember {
-        mutableStateOf(TextFieldValue(settings.endpoint, TextRange(settings.endpoint.length)))
-    }
-    var modelField by remember {
-        mutableStateOf(TextFieldValue(settings.modelId, TextRange(settings.modelId.length)))
-    }
     var revealKey by remember { mutableStateOf(false) }
     var revealGroqKey by remember { mutableStateOf(false) }
+    var showCustomAdvanced by rememberSaveable { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf(SettingsPage.Home) }
     var showLogViewer by remember { mutableStateOf(false) }
     var includeKeysInBackup by remember { mutableStateOf(false) }
@@ -129,21 +123,6 @@ fun SettingsScreen(
     var newModelId by remember { mutableStateOf("") }
     var newModelApiKey by remember { mutableStateOf("") }
     var newModelIsAsr by remember { mutableStateOf(false) }
-
-    var endpointHydrated by remember { mutableStateOf(false) }
-    var modelHydrated by remember { mutableStateOf(false) }
-    LaunchedEffect(settings.endpoint) {
-        if (!endpointHydrated && settings.endpoint.isNotBlank()) {
-            endpointField = TextFieldValue(settings.endpoint, TextRange(settings.endpoint.length))
-            endpointHydrated = true
-        }
-    }
-    LaunchedEffect(settings.modelId) {
-        if (!modelHydrated && settings.modelId.isNotBlank()) {
-            modelField = TextFieldValue(settings.modelId, TextRange(settings.modelId.length))
-            modelHydrated = true
-        }
-    }
 
     val fieldColors = appFieldColors()
     val pipelineNeedsGroq = settings.independentAiPipelineEnabled &&
@@ -514,10 +493,17 @@ fun SettingsScreen(
                     GroupLabel("Custom AI · Connection")
                     OutlinedTextField(value = settings.customBaseUrl, onValueChange = { v -> viewModel.update { it.copy(customBaseUrl = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Base URL") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
                     OutlinedTextField(value = customApiKey, onValueChange = viewModel::updateCustomApiKey, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Custom AI API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                    OutlinedTextField(value = settings.customAsrModel, onValueChange = { v -> viewModel.update { it.copy(customAsrModel = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ASR Model") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                    OutlinedTextField(value = settings.customTranscriptionPath, onValueChange = { v -> viewModel.update { it.copy(customTranscriptionPath = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ASR Endpoint Path") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                    OutlinedTextField(value = settings.customTranslationModel, onValueChange = { v -> viewModel.update { it.copy(customTranslationModel = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Translation Model") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                    OutlinedTextField(value = settings.customChatPath, onValueChange = { v -> viewModel.update { it.copy(customChatPath = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Chat Endpoint Path") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                    TextButton(
+                        text = if (showCustomAdvanced) "ซ่อนการตั้งค่า Endpoint ขั้นสูง" else "การตั้งค่า Endpoint ขั้นสูง",
+                        onClick = { showCustomAdvanced = !showCustomAdvanced },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (showCustomAdvanced) {
+                        OutlinedTextField(value = settings.customAsrModel, onValueChange = { v -> viewModel.update { it.copy(customAsrModel = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ASR Model") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                        OutlinedTextField(value = settings.customTranscriptionPath, onValueChange = { v -> viewModel.update { it.copy(customTranscriptionPath = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ASR Endpoint Path") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                        OutlinedTextField(value = settings.customTranslationModel, onValueChange = { v -> viewModel.update { it.copy(customTranslationModel = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Translation Model") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                        OutlinedTextField(value = settings.customChatPath, onValueChange = { v -> viewModel.update { it.copy(customChatPath = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Chat Endpoint Path") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = viewModel::saveCustomApiKey, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColorsPrimary()) { Text("บันทึก Custom Key") }
                         Button(onClick = { viewModel.saveCustomApiKey(); viewModel.testCustomAiConnection(settings.customBaseUrl, settings.customChatPath, settings.customTranslationModel) }, modifier = Modifier.weight(1f), enabled = !testing, colors = ButtonDefaults.buttonColorsPrimary()) { Text(if (testing) "กำลังทดสอบ..." else "ทดสอบ Translation API") }
