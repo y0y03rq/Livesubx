@@ -201,6 +201,13 @@ class SettingsViewModel(
         val parsed = com.livetranslate.app.data.SettingsBackupManager.parseJson(rawJson)
         return parsed.map { payload ->
             payload.apiKeys.forEach { (id, key) -> apiKeyStore.setModelApiKey(id, key) }
+            payload.providerApiKeys.forEach { (provider, keys) ->
+                when (provider.uppercase()) {
+                    "GEMINI" -> apiKeyStore.setApiKeys(keys)
+                    "GROQ" -> apiKeyStore.setGroqApiKeys(keys)
+                    "CUSTOM" -> apiKeyStore.setCustomApiKey(keys.firstOrNull().orEmpty())
+                }
+            }
             update { current ->
                 current.copy(
                     targetLanguageCode = payload.targetLanguageCode,
