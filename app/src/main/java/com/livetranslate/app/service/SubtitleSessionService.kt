@@ -195,6 +195,7 @@ class SubtitleSessionService : Service() {
         }
         reconnectAttempts = 0
         SessionBus.setStatus(SessionBus.Status.Starting, AppStrings.get(R.string.status_starting))
+        diag("session", "startSession audioSource=$audioSourceMode resultCode=$resultCode")
         SessionBus.clearExport()
         com.livetranslate.app.util.SessionHistoryCache.flushToDisk(applicationContext)
         com.livetranslate.app.util.SrtExporter.startSession()
@@ -337,12 +338,15 @@ class SubtitleSessionService : Service() {
                                 reconnectAttempts = 0
                                 restartInProgress = false
                                 SessionBus.setStatus(SessionBus.Status.Running, AppStrings.get(R.string.status_translating))
+                                diag("ws", "WebSocket Ready")
                                 startCapturePipeline(client)
                             }
                             is LiveTranslateClient.ConnectionState.Failed -> {
+                                diag("ws", "WebSocket Failed: ${state.message}")
                                 handleConnectionLoss(state.message)
                             }
                             is LiveTranslateClient.ConnectionState.Closed -> {
+                                diag("ws", "WebSocket Closed")
                                 handleConnectionLoss(AppStrings.get(R.string.error_disconnected))
                             }
                             else -> Unit
@@ -364,9 +368,11 @@ class SubtitleSessionService : Service() {
                             reconnectAttempts = 0
                             restartInProgress = false
                             SessionBus.setStatus(SessionBus.Status.Running, AppStrings.get(R.string.status_translating))
+                            diag("ws", "SetupComplete")
                             startCapturePipeline(client)
                         }
                         is LiveTranslateClient.LiveEvent.InputTranscript -> {
+                            diag("asr", "input=${event.text.take(80)} lang=${event.languageCode ?: "?"}")
                             appendTranscript(accumulatedInput, event.text)
                             appendFull(fullInput, event.text)
                             val target = currentSettings.targetLanguageCode
@@ -401,14 +407,17 @@ class SubtitleSessionService : Service() {
                             appendTranscript(accumulatedOutput, event.text)
                             appendFull(fullOutput, event.text)
                             publishCaptionUpdate(inputChanged = false, outputChanged = true)
+                            diag("mt", "output=${event.text.take(80)}")
                         }
                         is LiveTranslateClient.LiveEvent.AudioChunk -> Unit
                         is LiveTranslateClient.LiveEvent.GoAway -> {
                             // Connection is about to be terminated by the server
                             // (~10-minute cap) — resume on a fresh connection.
+                            diag("ws", "GoAway timeLeftMs=${event.timeLeftMs}")
                             scheduleReconnect(AppStrings.get(R.string.status_server_goaway))
                         }
                         is LiveTranslateClient.LiveEvent.Error -> {
+                            diag("ws", "Error: ${event.message}")
                             handleConnectionLoss(event.message)
                         }
                         is LiveTranslateClient.LiveEvent.Debug -> {
@@ -1050,6 +1059,7 @@ class SubtitleSessionService : Service() {
      * resumable and retries remain, reconnect transparently; otherwise stop.
      */
     private fun handleConnectionLoss(message: String) {
+        diag("ws", "connectionLoss: $message")
         synchronized(sessionLock) {
             if (stopping || restartInProgress) return
         }
@@ -1465,6 +1475,7 @@ class SubtitleSessionService : Service() {
     }
 
     private fun stopEverything(message: String, error: Boolean = false) {
+        diag("session", "stopEverything message=$message error=$error")
         synchronized(sessionLock) {
             if (stopping) return
             stopping = true
@@ -1518,6 +1529,7 @@ class SubtitleSessionService : Service() {
     }
 
     override fun onDestroy() {
+        diag("session", "onDestroy")
         releaseJapaneseSpeechRecognition()
         mediaCapturer?.stop()
         micCapturer?.stop()
