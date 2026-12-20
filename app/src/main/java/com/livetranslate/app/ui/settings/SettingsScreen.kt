@@ -28,6 +28,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextFieldColors
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -74,6 +76,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onOpenOverlayPermission: () -> Unit,
 ) {
+    val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val apiKeyFields by viewModel.apiKeyFields.collectAsStateWithLifecycle()
     val groqApiKey by viewModel.groqApiKey.collectAsStateWithLifecycle()
@@ -96,6 +99,29 @@ fun SettingsScreen(
     var showLogViewer by remember { mutableStateOf(false) }
     var includeKeysInBackup by remember { mutableStateOf(false) }
     var backupStatus by remember { mutableStateOf<String?>(null) }
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            backupStatus = runCatching {
+                val json = viewModel.exportBackupJson(includeKeysInBackup)
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
+                    ?: error("เปิดไฟล์ปลายทางไม่ได้")
+                "ส่งออก Backup JSON สำเร็จ"
+            }.fold({ "✅ " + it }, { "❌ ส่งออกไม่สำเร็จ: " + it.message })
+        }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            backupStatus = runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("อ่านไฟล์ Backup ไม่ได้")
+                viewModel.importBackupJson(raw).getOrThrow()
+            }.fold({ "✅ " + it }, { "❌ นำเข้าไม่สำเร็จ: " + it.message })
+        }
+    }
     var newModelName by remember { mutableStateOf("") }
     var newModelBaseUrl by remember { mutableStateOf("https://api.openai.com/v1") }
     var newModelId by remember { mutableStateOf("") }
@@ -768,27 +794,15 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = {
-                            val json = viewModel.exportBackupJson(includeKeysInBackup)
-                            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
-                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("livesubx_backup", json))
-                            backupStatus = "✅ คัดลอก Backup JSON ลงคลิปบอร์ดแล้ว"
-                        },
+                        onClick = { exportBackupLauncher.launch("livesubx-backup.json") },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) { Text("Export Backup") }
+                    ) { Text("Export ไฟล์ JSON") }
                     Button(
-                        onClick = {
-                            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
-                            val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                            backupStatus = viewModel.importBackupJson(clip).fold(
-                                onSuccess = { "✅ $it" },
-                                onFailure = { "❌ นำเข้าไม่สำเร็จ: ${it.message}" },
-                            )
-                        },
+                        onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(),
-                    ) { Text("Import จากคลิปบอร์ด") }
+                    ) { Text("Import ไฟล์ JSON") }
                 }
                 if (!backupStatus.isNullOrBlank()) Hint(backupStatus.orEmpty())
                 GroupLabel("เวลาซ่อน Top Bar หน้าต่างลอยอัตโนมัติ (Auto-Hide)")
