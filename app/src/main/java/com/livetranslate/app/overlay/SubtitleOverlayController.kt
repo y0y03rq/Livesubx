@@ -140,6 +140,9 @@ class SubtitleOverlayController(
 
     private val configCallbacks = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) {
+            // Save the bounds for the orientation we are leaving and restore the
+            // last bounds for the orientation we are entering before clamping.
+            syncOrientationBounds()
             clampAndApply(persist = true, reason = "config")
         }
 
@@ -155,6 +158,7 @@ class SubtitleOverlayController(
             return
         }
         settings = initial
+        lastOrientation = context.resources.configuration.orientation
 
         val (screenW, screenH, density) = screenMetrics()
         lastScreenW = screenW
