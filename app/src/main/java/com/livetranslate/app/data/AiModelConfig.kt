@@ -38,7 +38,7 @@ object BuiltInModels {
             displayName = "Gemini (Online)",
             role = ModelRole.ASR,
             engineType = ModelEngineType.GEMINI_ONLINE,
-            modelId = "gemini-2.0-flash",
+            modelId = "gemini-1.5-flash",
             isBuiltIn = true,
         ),
         AiModelConfig(
@@ -68,7 +68,7 @@ object BuiltInModels {
             displayName = "Gemini Flash",
             role = ModelRole.TRANSLATOR,
             engineType = ModelEngineType.GEMINI_ONLINE,
-            modelId = "gemini-2.0-flash",
+            modelId = "gemini-1.5-flash",
             isBuiltIn = true,
         ),
         AiModelConfig(

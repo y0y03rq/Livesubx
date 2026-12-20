@@ -45,7 +45,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * ```
  * {
  *   "setup": {
- *     "model": "models/gemini-2.0-flash-exp",
+ *     "model": "models/gemini-3.5-live-translate-preview",
  *     "generationConfig": {
  *       "responseModalities": ["AUDIO"],
  *       "translationConfig": {
@@ -492,7 +492,7 @@ class LiveTranslateClient {
         val userPrompt = config.systemPrompt.trim().ifBlank {
             com.livetranslate.app.data.UserSettings.Defaults.DEFAULT_SYSTEM_PROMPT
         }
-        // Defensive only: gemini-2.0-flash-exp has been reported to
+        // Defensive only: gemini-3.5-live-translate-preview has been reported to
         // accept setup.systemInstruction and silently ignore it. The target language
         // is therefore enforced by translationConfig below, NOT by this prompt.
         val targetLanguage = targetLanguageName(config.targetLanguageCode)

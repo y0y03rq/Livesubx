@@ -305,7 +305,7 @@ class GeminiFlashTranslationClient {
             "Keep names and numbers accurate. If the line contains no real speech (only noise or a " +
             "meaningless fragment), return an empty string. Output only the Thai translation."
         const val ENDPOINT =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         val httpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
