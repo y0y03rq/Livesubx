@@ -314,7 +314,25 @@ fun SettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                } else {
+                    if (settings.independentAiPipelineEnabled && pipelineNeedsGemini) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        GroupLabel("Gemini API Key · ใช้ในขั้นตอนที่เลือก Gemini")
+                        GeminiKeyFields(
+                            apiKeyFields = apiKeyFields,
+                            reveal = revealKey,
+                            viewModel = viewModel,
+                            fieldColors = fieldColors,
+                        )
+                        Button(
+                            onClick = { viewModel.saveApiKeys(); viewModel.testConnection() },
+                            enabled = !testing,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                        ) {
+                            Text(if (testing) "กำลังทดสอบ..." else "บันทึกและทดสอบ Gemini")
+                        }
+                    }
+                } else if (!settings.independentAiPipelineEnabled || pipelineNeedsGemini) {
                     Hint(stringResource(R.string.settings_api_desc))
                     Hint(stringResource(R.string.settings_api_keys_hint))
                     GeminiKeyFields(
@@ -589,18 +607,11 @@ fun SettingsScreen(
                     onCheckedChange = { enabled -> viewModel.update { it.copy(independentAiPipelineEnabled = enabled) } },
                 )
                 if (settings.independentAiPipelineEnabled) {
-                    GroupLabel("ASR · Speech to Text")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ChoiceTile("Groq Whisper", "ถอดเสียงด้วย Groq", settings.asrProvider.equals("GROQ", true), Modifier.weight(1f)) { viewModel.update { it.copy(asrProvider = "GROQ") } }
-                        ChoiceTile("Gemini", "ถอดเสียงด้วย Gemini", settings.asrProvider.equals("GEMINI", true), Modifier.weight(1f)) { viewModel.update { it.copy(asrProvider = "GEMINI") } }
-                        ChoiceTile("Custom AI", "ใช้ API ของคุณ", settings.asrProvider.equals("CUSTOM", true), Modifier.weight(1f)) { viewModel.update { it.copy(asrProvider = "CUSTOM") } }
-                    }
-                    GroupLabel("Translation · Text to Thai")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ChoiceTile("Groq", "Groq Chat", settings.textTranslationProvider.equals("GROQ", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationProvider = "GROQ") } }
-                        ChoiceTile("Custom AI", "OpenAI-compatible", settings.textTranslationProvider.equals("CUSTOM", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationProvider = "CUSTOM") } }
-                        ChoiceTile("Gemini", "Gemini Flash", settings.textTranslationProvider.equals("GEMINI", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationProvider = "GEMINI") } }
-                    }
+                    StatusPill(
+                        label = "Pipeline ที่เลือก: ${settings.asrProvider} → ${settings.textTranslationProvider}",
+                        tone = StatusTone.Ok,
+                    )
+                    Hint("เปลี่ยนผู้ให้บริการ ASR และ Translation ได้ที่ส่วน AI Setup ด้านบน เพื่อลดตัวเลือกซ้ำซ้อน")
                     GroupLabel("Custom AI · Connection")
                     OutlinedTextField(value = settings.customBaseUrl, onValueChange = { v -> viewModel.update { it.copy(customBaseUrl = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Base URL") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
                     OutlinedTextField(value = customApiKey, onValueChange = viewModel::updateCustomApiKey, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Custom AI API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), shape = RoundedCornerShape(16.dp), colors = fieldColors)
