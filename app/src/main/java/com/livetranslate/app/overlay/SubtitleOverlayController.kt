@@ -755,13 +755,6 @@ class SubtitleOverlayController(
         settingsButton = gear
         strip.addView(gear)
 
-        val close = roundButton(
-            "×", 16f, context.getString(R.string.overlay_close),
-            tint = Color.argb(150, 220, 60, 60),
-        ) { onCloseRequested() }
-        closeButton = close
-        strip.addView(close)
-
         val restart = roundButton(
             "↻", 16f,
             "เริ่มการแปลใหม่ทันที (กดค้างเพื่อรีสตาร์ทแอป)",
@@ -774,6 +767,13 @@ class SubtitleOverlayController(
             }
         }
         strip.addView(restart)
+
+        val close = roundButton(
+            "×", 16f, context.getString(R.string.overlay_close),
+            tint = Color.argb(150, 220, 60, 60),
+        ) { onCloseRequested() }
+        closeButton = close
+        strip.addView(close)
 
         grabberRow.addView(strip)
 
