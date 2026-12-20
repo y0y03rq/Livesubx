@@ -39,6 +39,8 @@ data class UserSettings(
     val selectedTranslatorModelId: String = Defaults.SELECTED_TRANSLATOR_MODEL_ID,
     val customModelsJson: String = "",
     val overlayAutoHideMs: Long = Defaults.OVERLAY_AUTO_HIDE_MS,
+    /** Keep the last session's subtitles on this device so they can be exported later. */
+    val cacheSessionSubtitles: Boolean = true,
 ) {
     /** Combined translation memory and instructions for integrated providers. */
     val effectiveTranslationPrompt: String

@@ -105,20 +105,17 @@ class SystemAudioCapturer(
 
     fun stop() {
         running = false
+        val job = captureJob
         val record = audioRecord
-        captureJob = null
-        try {
-            record?.stop()
-        } catch (_: Exception) {
-        }
-        // record.stop()/release() below unblocks any in-flight read, so the
-        // capture coroutine exits on its own — no need to join it here (this
-        // method runs on the main thread during session teardown).
-        try {
-            record?.release()
-        } catch (_: Exception) {
-        }
         audioRecord = null
+        captureJob = null
+        // stop() unblocks any in-flight read() so the capture coroutine exits;
+        // do stop/release/join off the main thread so we never block the caller.
+        scope.launch {
+            try { record?.stop() } catch (_: Exception) {}
+            job?.join()
+            try { record?.release() } catch (_: Exception) {}
+        }
     }
 
     companion object {

@@ -140,6 +140,9 @@ class SubtitleOverlayController(
 
     private val configCallbacks = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) {
+            // Save the bounds for the orientation we are leaving and restore the
+            // last bounds for the orientation we are entering before clamping.
+            syncOrientationBounds()
             clampAndApply(persist = true, reason = "config")
         }
 
@@ -155,6 +158,7 @@ class SubtitleOverlayController(
             return
         }
         settings = initial
+        lastOrientation = context.resources.configuration.orientation
 
         val (screenW, screenH, density) = screenMetrics()
         lastScreenW = screenW
@@ -539,18 +543,28 @@ class SubtitleOverlayController(
     }
 
     private fun screenMetrics(): Triple<Int, Int, Float> {
-        val density = context.resources.displayMetrics.density
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = windowManager.currentWindowMetrics.bounds
-            Triple(bounds.width(), bounds.height(), density)
-        } else {
-            @Suppress("DEPRECATION")
-            val display = windowManager.defaultDisplay
-            val real = android.util.DisplayMetrics()
-            @Suppress("DEPRECATION")
-            display.getRealMetrics(real)
-            Triple(real.widthPixels, real.heightPixels, density)
+        // Some devices keep reporting the portrait width after rotation, which limited
+        // dragging to about half of the landscape screen. Take the largest size from every
+        // source and assign long/short sides from the current orientation.
+        val res = context.resources
+        val density = res.displayMetrics.density
+        val real = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(real)
+        var longSide = max(real.widthPixels, real.heightPixels)
+        var shortSide = min(real.widthPixels, real.heightPixels)
+        val dm = res.displayMetrics
+        longSide = max(longSide, max(dm.widthPixels, dm.heightPixels))
+        shortSide = max(shortSide, min(dm.widthPixels, dm.heightPixels))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val b = windowManager.maximumWindowMetrics.bounds
+                longSide = max(longSide, max(b.width(), b.height()))
+                shortSide = max(shortSide, min(b.width(), b.height()))
+            }
         }
+        val landscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        return if (landscape) Triple(longSide, shortSide, density) else Triple(shortSide, longSide, density)
     }
 
     private fun clampWidth(width: Int, screenW: Int): Int {
@@ -646,9 +660,9 @@ class SubtitleOverlayController(
         }
         container = column
 
-        // Top control strip: close + restart stay at the upper-left for quick access.
-        // The remaining drag zone keeps the window movable without covering the buttons.
-        val rowHeight = (48 * density).roundToInt()
+        // Compact top control strip. The drag zone occupies free space on the left;
+        // action buttons stay grouped at the upper-right with Close at the far edge.
+        val rowHeight = (40 * density).roundToInt()
         grabberRowHeightPx = rowHeight
         val grabberRow = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -673,7 +687,7 @@ class SubtitleOverlayController(
             tint: Int = Color.argb(46, 255, 255, 255),
             onClick: (TextView) -> Unit,
         ): TextView = TextView(context).apply {
-            val size = (40 * density).roundToInt()
+            val size = (32 * density).roundToInt()
             layoutParams = LinearLayout.LayoutParams(size, size).apply {
                 marginStart = (2 * density).roundToInt()
                 marginEnd = (2 * density).roundToInt()
@@ -701,7 +715,7 @@ class SubtitleOverlayController(
             }
         }
 
-        // Both controls use the same 40dp touch target and matching icon size.
+        // Compact 32dp visual controls retain a comfortable clickable target.
         val dot = View(context).apply {
             val s = (10 * density).roundToInt()
             layoutParams = LinearLayout.LayoutParams(s, s).apply {
@@ -715,26 +729,6 @@ class SubtitleOverlayController(
         }
         statusDot = dot
         strip.addView(dot)
-
-        val close = roundButton(
-            "×", 16f, context.getString(R.string.overlay_close),
-            tint = Color.argb(150, 220, 60, 60),
-        ) { onCloseRequested() }
-        closeButton = close
-        strip.addView(close)
-
-        val restart = roundButton(
-            "↻", 16f,
-            "เริ่มการแปลใหม่ทันที (กดค้างเพื่อรีสตาร์ทแอป)",
-            tint = Color.argb(170, 42, 112, 230),
-        ) { onRestartRequested() }.apply {
-            setOnLongClickListener {
-                suppressNextToggle = true
-                onRestartAppRequested()
-                true
-            }
-        }
-        strip.addView(restart)
 
         // Drag zone fills the space between left-side controls and quick settings.
         val dragZone = FrameLayout(context).apply {
@@ -751,23 +745,7 @@ class SubtitleOverlayController(
         })
         strip.addView(dragZone)
 
-        // Quick controls remain inside the floating window: font size and background opacity.
-        val eyeBtn = roundButton("👁", 16f, "สลับความโปร่งใสพื้นหลัง (82% / 42% / 10%)") { cycleBackgroundOpacity() }
-        strip.addView(eyeBtn)
-
-        val tune = roundButton("Aa", 16f, "ตั้งค่าด่วน: ขนาดตัวอักษรและพื้นหลัง") {
-            toggleSettingsPanel(density)
-        }
-        tuneButton = tune
-        strip.addView(tune)
-
-        val bubbleBtn = roundButton(
-            "–", 16f,
-            "ย่อหน้าต่างเป็นปุ่มกลม (พักซับโดยไม่ปิดสิทธิ์จับเสียง)",
-            tint = Color.argb(64, 255, 255, 255),
-        ) { toggleMiniBubble() }
-        strip.addView(bubbleBtn)
-
+        // Control bar is kept minimal: lock, restart, close (close stays rightmost).
         val lockBtn = roundButton(
             "🔒", 16f,
             "ล็อกหน้าต่างแบบกดทะลุ (ปลดล็อกได้จากแถบแจ้งเตือน)",
@@ -775,9 +753,25 @@ class SubtitleOverlayController(
         ) { setTouchThroughLocked(true) }
         strip.addView(lockBtn)
 
-        val gear = roundButton("⚙", 16f, "เปิดการตั้งค่าแอป") { onSettingsRequested() }
-        settingsButton = gear
-        strip.addView(gear)
+        val restart = roundButton(
+            "↻", 16f,
+            "เริ่มการแปลใหม่ทันที (กดค้างเพื่อรีสตาร์ทแอป)",
+            tint = Color.argb(170, 42, 112, 230),
+        ) { onRestartRequested() }.apply {
+            setOnLongClickListener {
+                suppressNextToggle = true
+                onRestartAppRequested()
+                true
+            }
+        }
+        strip.addView(restart)
+
+        val close = roundButton(
+            "×", 16f, context.getString(R.string.overlay_close),
+            tint = Color.argb(150, 220, 60, 60),
+        ) { onCloseRequested() }
+        closeButton = close
+        strip.addView(close)
 
         grabberRow.addView(strip)
 

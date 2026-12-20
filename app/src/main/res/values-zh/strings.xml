@@ -243,4 +243,17 @@
     <string name="msg_start_failed">启动失败：%1$s</string>
     <string name="msg_requesting_projection">请求录屏权限…</string>
     <string name="msg_key_saved">API Key 已保存</string>
+    <string name="subtitle_export_copied">已复制到剪贴板</string>
+    <string name="subtitle_export_srt_unavailable">本次没有带时间轴的逐句结果，请改用 TXT 或 Markdown。</string>
+    <string name="export_panel_title">保存字幕</string>
+    <string name="export_panel_from_session">最近一次会话</string>
+    <string name="export_panel_from_cache">缓存会话 · %1$d 句 · %2$s</string>
+    <string name="export_panel_content">保存内容</string>
+    <string name="export_content_source">原文</string>
+    <string name="export_content_translation">译文</string>
+    <string name="export_content_both">双语</string>
+    <string name="export_panel_format">格式</string>
+    <string name="export_panel_srt_note">SRT 带时间轴，需要逐句结果（Groq 或自定义流程）。Gemini Live 请用 TXT 或 Markdown。</string>
+    <string name="export_panel_save">保存到下载</string>
+    <string name="export_panel_copy">复制</string>
 </resources>

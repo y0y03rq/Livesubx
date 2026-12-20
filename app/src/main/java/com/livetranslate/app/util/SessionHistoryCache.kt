@@ -31,4 +31,7 @@ object SessionHistoryCache {
     fun clear() = synchronized(lock) {
         entries.clear()
     }
+    fun deleteDisk(context: Context) {
+        runCatching { File(File(context.filesDir, "history_cache"), "latest_session_subtitles.txt").delete() }
+    }
 }

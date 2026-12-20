@@ -20,7 +20,21 @@ data class SettingsBackupPayload(
     val asrSystemPrompt: String,
     val translationSystemMemory: String,
     val translationSystemPrompt: String,
+    val independentAiPipelineEnabled: Boolean = false,
+    val asrProvider: String = "GROQ",
+    val textTranslationProvider: String = "GROQ",
+    val translationProvider: String = "GEMINI",
+    val customBaseUrl: String = UserSettings.Defaults.CUSTOM_BASE_URL,
+    val customAsrModel: String = UserSettings.Defaults.CUSTOM_ASR_MODEL,
+    val customTranslationModel: String = UserSettings.Defaults.CUSTOM_TRANSLATION_MODEL,
+    val customTranscriptionPath: String = UserSettings.Defaults.CUSTOM_TRANSCRIPTION_PATH,
+    val customChatPath: String = UserSettings.Defaults.CUSTOM_CHAT_PATH,
+    val overlayX: Int = UserSettings.Defaults.OVERLAY_X,
+    val overlayY: Int = UserSettings.Defaults.OVERLAY_Y,
+    val overlayWidthDp: Int = UserSettings.Defaults.OVERLAY_WIDTH_DP,
+    val overlayHeightDp: Int = UserSettings.Defaults.OVERLAY_HEIGHT_DP,
     val apiKeys: Map<String, String> = emptyMap(),
+    val providerApiKeys: Map<String, List<String>> = emptyMap(),
 )
 
 object SettingsBackupManager {
@@ -51,7 +65,25 @@ object SettingsBackupManager {
             asrSystemPrompt = settings.asrSystemPrompt,
             translationSystemMemory = settings.translationSystemMemory,
             translationSystemPrompt = settings.translationSystemPrompt,
+            independentAiPipelineEnabled = settings.independentAiPipelineEnabled,
+            asrProvider = settings.asrProvider,
+            textTranslationProvider = settings.textTranslationProvider,
+            translationProvider = settings.translationProvider.name,
+            customBaseUrl = settings.customBaseUrl,
+            customAsrModel = settings.customAsrModel,
+            customTranslationModel = settings.customTranslationModel,
+            customTranscriptionPath = settings.customTranscriptionPath,
+            customChatPath = settings.customChatPath,
+            overlayX = settings.overlayX,
+            overlayY = settings.overlayY,
+            overlayWidthDp = settings.overlayWidthDp,
+            overlayHeightDp = settings.overlayHeightDp,
             apiKeys = if (includeApiKeys) apiKeyStore.exportAllModelKeys(allIds) else emptyMap(),
+            providerApiKeys = if (includeApiKeys) mapOf(
+                "GEMINI" to apiKeyStore.getApiKeys(),
+                "GROQ" to apiKeyStore.getGroqApiKeys(),
+                "CUSTOM" to listOf(apiKeyStore.getCustomApiKey()).filter(String::isNotBlank),
+            ).filterValues { it.isNotEmpty() } else emptyMap(),
         )
         return json.encodeToString(payload)
     }

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.livetranslate.app.data.ApiKeyStore
 import com.livetranslate.app.data.SupportedLanguages
 import com.livetranslate.app.data.UserSettings
+import com.livetranslate.app.data.TranslationProvider
 import com.livetranslate.app.data.UserSettingsRepository
 import com.livetranslate.app.live.LiveTranslateClient
 import com.livetranslate.app.live.GroqTranslationClient
@@ -200,6 +201,13 @@ class SettingsViewModel(
         val parsed = com.livetranslate.app.data.SettingsBackupManager.parseJson(rawJson)
         return parsed.map { payload ->
             payload.apiKeys.forEach { (id, key) -> apiKeyStore.setModelApiKey(id, key) }
+            payload.providerApiKeys.forEach { (provider, keys) ->
+                when (provider.uppercase()) {
+                    "GEMINI" -> apiKeyStore.setApiKeys(keys)
+                    "GROQ" -> apiKeyStore.setGroqApiKeys(keys)
+                    "CUSTOM" -> apiKeyStore.setCustomApiKey(keys.firstOrNull().orEmpty())
+                }
+            }
             update { current ->
                 current.copy(
                     targetLanguageCode = payload.targetLanguageCode,
@@ -214,6 +222,19 @@ class SettingsViewModel(
                     asrSystemPrompt = payload.asrSystemPrompt,
                     translationSystemMemory = payload.translationSystemMemory,
                     translationSystemPrompt = payload.translationSystemPrompt,
+                    independentAiPipelineEnabled = payload.independentAiPipelineEnabled,
+                    asrProvider = payload.asrProvider,
+                    textTranslationProvider = payload.textTranslationProvider,
+                    translationProvider = TranslationProvider.fromStorage(payload.translationProvider),
+                    customBaseUrl = payload.customBaseUrl,
+                    customAsrModel = payload.customAsrModel,
+                    customTranslationModel = payload.customTranslationModel,
+                    customTranscriptionPath = payload.customTranscriptionPath,
+                    customChatPath = payload.customChatPath,
+                    overlayX = payload.overlayX,
+                    overlayY = payload.overlayY,
+                    overlayWidthDp = payload.overlayWidthDp,
+                    overlayHeightDp = payload.overlayHeightDp,
                 )
             }
             "นำเข้าการตั้งค่าเรียบร้อย (${payload.customModels.size} Custom Models)"

@@ -111,6 +111,8 @@ class SubtitleSessionService : Service() {
     private var audioSourceMode: AudioSourceMode = AudioSourceMode.MEDIA
     private var captureStarted = false
     private var stopping = false
+    /** Serializes start/stop/reconnect so double-tap or callback races cannot tear down a live session twice. */
+    private val sessionLock = Any()
 
     private var accumulatedInput = StringBuilder()
     private var accumulatedOutput = StringBuilder()
@@ -182,16 +184,20 @@ class SubtitleSessionService : Service() {
     }
 
     private fun startSession(resultCode: Int?, data: Intent?) {
-        // A previous session may still be alive (double-tap / callback race) —
-        // tear it down synchronously first so overlays and pipelines never double.
-        if (sessionJob?.isActive == true || eventsJob?.isActive == true || overlay != null) {
-            stopEverything(AppStrings.get(R.string.status_restarting))
+        synchronized(sessionLock) {
+            // A previous session may still be alive (double-tap / callback race) —
+            // tear it down synchronously first so overlays and pipelines never double.
+            if (stopping) return
+            if (sessionJob?.isActive == true || eventsJob?.isActive == true || overlay != null) {
+                stopEverything(AppStrings.get(R.string.status_restarting))
+            }
+            stopping = false
         }
-        stopping = false
         reconnectAttempts = 0
         SessionBus.setStatus(SessionBus.Status.Starting, AppStrings.get(R.string.status_starting))
+        diag("session", "startSession audioSource=$audioSourceMode resultCode=$resultCode")
         SessionBus.clearExport()
-        com.livetranslate.app.util.SessionHistoryCache.flushToDisk(applicationContext)
+        com.livetranslate.app.util.SessionHistoryCache.clear()
         com.livetranslate.app.util.SrtExporter.startSession()
         com.livetranslate.app.util.SessionUsageTracker.reset()
         recentTranscripts.clear()
@@ -332,12 +338,15 @@ class SubtitleSessionService : Service() {
                                 reconnectAttempts = 0
                                 restartInProgress = false
                                 SessionBus.setStatus(SessionBus.Status.Running, AppStrings.get(R.string.status_translating))
+                                diag("ws", "WebSocket Ready")
                                 startCapturePipeline(client)
                             }
                             is LiveTranslateClient.ConnectionState.Failed -> {
+                                diag("ws", "WebSocket Failed: ${state.message}")
                                 handleConnectionLoss(state.message)
                             }
                             is LiveTranslateClient.ConnectionState.Closed -> {
+                                diag("ws", "WebSocket Closed")
                                 handleConnectionLoss(AppStrings.get(R.string.error_disconnected))
                             }
                             else -> Unit
@@ -359,9 +368,11 @@ class SubtitleSessionService : Service() {
                             reconnectAttempts = 0
                             restartInProgress = false
                             SessionBus.setStatus(SessionBus.Status.Running, AppStrings.get(R.string.status_translating))
+                            diag("ws", "SetupComplete")
                             startCapturePipeline(client)
                         }
                         is LiveTranslateClient.LiveEvent.InputTranscript -> {
+                            diag("asr", "input=${event.text.take(80)} lang=${event.languageCode ?: "?"}")
                             appendTranscript(accumulatedInput, event.text)
                             appendFull(fullInput, event.text)
                             val target = currentSettings.targetLanguageCode
@@ -396,14 +407,17 @@ class SubtitleSessionService : Service() {
                             appendTranscript(accumulatedOutput, event.text)
                             appendFull(fullOutput, event.text)
                             publishCaptionUpdate(inputChanged = false, outputChanged = true)
+                            diag("mt", "output=${event.text.take(80)}")
                         }
                         is LiveTranslateClient.LiveEvent.AudioChunk -> Unit
                         is LiveTranslateClient.LiveEvent.GoAway -> {
                             // Connection is about to be terminated by the server
                             // (~10-minute cap) — resume on a fresh connection.
+                            diag("ws", "GoAway timeLeftMs=${event.timeLeftMs}")
                             scheduleReconnect(AppStrings.get(R.string.status_server_goaway))
                         }
                         is LiveTranslateClient.LiveEvent.Error -> {
+                            diag("ws", "Error: ${event.message}")
                             handleConnectionLoss(event.message)
                         }
                         is LiveTranslateClient.LiveEvent.Debug -> {
@@ -649,7 +663,9 @@ class SubtitleSessionService : Service() {
                             if (!onTarget) Log.w(TAG, "Dropped non-Thai subtitle: ${subtitle.take(60)}")
                             diag(
                                 "result",
-                                "provider=${currentSettings.translationProvider}" +
+                                "provider=" + (if (currentSettings.independentAiPipelineEnabled)
+                                    "${currentSettings.asrProvider}→${currentSettings.textTranslationProvider}"
+                                else currentSettings.translationProvider.name) +
                                     (if (usingGeminiFallback) "+gemini-fallback" else "") +
                                     " shown=$onTarget th=\"${subtitle.take(120)}\"",
                             )
@@ -734,6 +750,8 @@ class SubtitleSessionService : Service() {
     private suspend fun translateIndependentPcm(pcm: ByteArray, app: LiveTranslateApp): String {
         val asr = currentSettings.asrProvider.uppercase()
         val translator = currentSettings.textTranslationProvider.uppercase()
+        val asrStartedAtMs = android.os.SystemClock.elapsedRealtime()
+        diag("provider", "stage=asr selected=$asr started=true")
         val transcript = when (asr) {
             "CUSTOM" -> customAiClient.transcribe(
                 pcm16kMono = pcm, baseUrl = currentSettings.customBaseUrl,
@@ -758,6 +776,8 @@ class SubtitleSessionService : Service() {
             )
             else -> throw IllegalStateException("ASR Provider ไม่รองรับ: " + asr)
         }.trim()
+        val asrElapsedMs = android.os.SystemClock.elapsedRealtime() - asrStartedAtMs
+        diag("provider", "stage=asr selected=$asr result=${if (transcript.isBlank()) "empty" else "ok"} elapsed_ms=$asrElapsedMs chars=${transcript.length}")
         if (transcript.isBlank()) return ""
         com.livetranslate.app.util.SessionUsageTracker.recordAsr(pcm.size)
         overlay?.showInterimTranscript(transcript)
@@ -769,6 +789,8 @@ class SubtitleSessionService : Service() {
         }
         val translationInstructions = listOf(currentSettings.translationSystemMemory, currentSettings.translationSystemPrompt)
             .filter(String::isNotBlank).joinToString("\n\n").ifBlank { currentSettings.effectiveTranslationPrompt }
+        val translationStartedAtMs = android.os.SystemClock.elapsedRealtime()
+        diag("provider", "stage=translation selected=$translator started=true source_chars=${transcript.length}")
         val translated = when (translator) {
             "CUSTOM" -> customAiClient.translate(
                 transcript = transcript, baseUrl = currentSettings.customBaseUrl,
@@ -787,12 +809,19 @@ class SubtitleSessionService : Service() {
             )
             else -> throw IllegalStateException("Translation Provider ไม่รองรับ: " + translator)
         }
+        val translationElapsedMs = android.os.SystemClock.elapsedRealtime() - translationStartedAtMs
+        val translationAccepted = com.livetranslate.app.live.TargetLanguageGuard.accepts(
+            translated, currentSettings.targetLanguageCode,
+        )
+        diag("provider", "stage=translation selected=$translator result=${if (translated.isBlank()) "empty" else if (translationAccepted) "ok" else "wrong_language"} elapsed_ms=$translationElapsedMs output_chars=${translated.length}")
         com.livetranslate.app.util.SessionUsageTracker.recordTranslation(
             inputChars = transcript.length + translationInstructions.length,
             outputChars = translated.length,
         )
         recentTranscripts.addLast(transcript)
-        recentTranslations.addLast(translated)
+        // Never feed a wrong-language model response back as translation context.
+        // Keep the source/translation deques aligned with an empty translation slot.
+        recentTranslations.addLast(if (translationAccepted) translated else "")
         while (recentTranscripts.size > HYBRID_CONTEXT_LINES) recentTranscripts.removeFirst()
         while (recentTranslations.size > HYBRID_CONTEXT_LINES) recentTranslations.removeFirst()
         publishCaptionUpdate(inputChanged = true, outputChanged = false)
@@ -1045,7 +1074,10 @@ class SubtitleSessionService : Service() {
      * resumable and retries remain, reconnect transparently; otherwise stop.
      */
     private fun handleConnectionLoss(message: String) {
-        if (stopping || restartInProgress) return
+        diag("ws", "connectionLoss: $message")
+        synchronized(sessionLock) {
+            if (stopping || restartInProgress) return
+        }
         val client = liveClient
         // Close 1008 "session not found": the saved resumption handle is stale, so
         // retrying with it can never succeed. Drop it and start a fresh session.
@@ -1066,10 +1098,12 @@ class SubtitleSessionService : Service() {
      * special buffering is needed for a short reconnect window.
      */
     private fun scheduleReconnect(reason: String, allowFreshSession: Boolean = false) {
-        if (stopping || restartInProgress) return
-        // Failed state and Error event can both report the same loss —
-        // dedupe while a reconnect is already scheduled.
-        if (reconnectJob?.isActive == true) return
+        synchronized(sessionLock) {
+            if (stopping || restartInProgress) return
+            // Failed state and Error event can both report the same loss —
+            // dedupe while a reconnect is already scheduled.
+            if (reconnectJob?.isActive == true) return
+        }
         val client = liveClient ?: return
         val handle = client.lastResumptionHandle
         if (handle == null && !allowFreshSession) {
@@ -1456,8 +1490,11 @@ class SubtitleSessionService : Service() {
     }
 
     private fun stopEverything(message: String, error: Boolean = false) {
-        if (stopping) return
-        stopping = true
+        diag("session", "stopEverything message=$message error=$error")
+        synchronized(sessionLock) {
+            if (stopping) return
+            stopping = true
+        }
         restartInProgress = false
         releaseJapaneseSpeechRecognition()
         sessionJob?.cancel()
@@ -1466,6 +1503,10 @@ class SubtitleSessionService : Service() {
         reconnectJob = null
         reconnectAttempts = 0
         flushPreview()
+        if (currentSettings.cacheSessionSubtitles) {
+            com.livetranslate.app.util.SrtExporter.persist(applicationContext)
+            com.livetranslate.app.util.SessionHistoryCache.flushToDisk(applicationContext)
+        }
         val inFull = fullInput.toString()
         val rawOut = fullOutput.toString()
         val outFull = when {
@@ -1507,6 +1548,7 @@ class SubtitleSessionService : Service() {
     }
 
     override fun onDestroy() {
+        diag("session", "onDestroy")
         releaseJapaneseSpeechRecognition()
         mediaCapturer?.stop()
         micCapturer?.stop()
