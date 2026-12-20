@@ -543,14 +543,28 @@ class SubtitleOverlayController(
     }
 
     private fun screenMetrics(): Triple<Int, Int, Float> {
-        // Overlay coordinates are display-relative, not activity-window-relative.
-        // Use the full physical display size so landscape dragging can reach both
-        // sides of the screen instead of being clamped to the app's half-width bounds.
-        val density = context.resources.displayMetrics.density
+        // Some devices keep reporting the portrait width after rotation, which limited
+        // dragging to about half of the landscape screen. Take the largest size from every
+        // source and assign long/short sides from the current orientation.
+        val res = context.resources
+        val density = res.displayMetrics.density
         val real = android.util.DisplayMetrics()
         @Suppress("DEPRECATION")
         windowManager.defaultDisplay.getRealMetrics(real)
-        return Triple(real.widthPixels, real.heightPixels, density)
+        var longSide = max(real.widthPixels, real.heightPixels)
+        var shortSide = min(real.widthPixels, real.heightPixels)
+        val dm = res.displayMetrics
+        longSide = max(longSide, max(dm.widthPixels, dm.heightPixels))
+        shortSide = max(shortSide, min(dm.widthPixels, dm.heightPixels))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val b = windowManager.maximumWindowMetrics.bounds
+                longSide = max(longSide, max(b.width(), b.height()))
+                shortSide = max(shortSide, min(b.width(), b.height()))
+            }
+        }
+        val landscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        return if (landscape) Triple(longSide, shortSide, density) else Triple(shortSide, longSide, density)
     }
 
     private fun clampWidth(width: Int, screenW: Int): Int {
@@ -731,33 +745,13 @@ class SubtitleOverlayController(
         })
         strip.addView(dragZone)
 
-        // Quick controls remain inside the floating window: font size and background opacity.
-        val eyeBtn = roundButton("👁", 16f, "สลับความโปร่งใสพื้นหลัง (82% / 42% / 10%)") { cycleBackgroundOpacity() }
-        strip.addView(eyeBtn)
-
-        val tune = roundButton("Aa", 16f, "ตั้งค่าด่วน: ขนาดตัวอักษรและพื้นหลัง") {
-            toggleSettingsPanel(density)
-        }
-        tuneButton = tune
-        strip.addView(tune)
-
-        val bubbleBtn = roundButton(
-            "–", 16f,
-            "ย่อหน้าต่างเป็นปุ่มกลม (พักซับโดยไม่ปิดสิทธิ์จับเสียง)",
-            tint = Color.argb(64, 255, 255, 255),
-        ) { toggleMiniBubble() }
-        strip.addView(bubbleBtn)
-
+        // Control bar is kept minimal: lock, restart, close (close stays rightmost).
         val lockBtn = roundButton(
             "🔒", 16f,
             "ล็อกหน้าต่างแบบกดทะลุ (ปลดล็อกได้จากแถบแจ้งเตือน)",
             tint = Color.argb(72, 255, 193, 7),
         ) { setTouchThroughLocked(true) }
         strip.addView(lockBtn)
-
-        val gear = roundButton("⚙", 16f, "เปิดการตั้งค่าแอป") { onSettingsRequested() }
-        settingsButton = gear
-        strip.addView(gear)
 
         val restart = roundButton(
             "↻", 16f,
