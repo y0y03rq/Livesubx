@@ -193,7 +193,7 @@ fun SettingsScreen(
                         ChoiceTile("Gemini", "Flash", settings.textTranslationProvider.equals("GEMINI", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationProvider = "GEMINI") } }
                         ChoiceTile("Custom", "OpenAI API", settings.textTranslationProvider.equals("CUSTOM", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationProvider = "CUSTOM") } }
                     }
-                    StatusPill(label = "${settings.asrProvider}  →  ${settings.textTranslationProvider}", tone = StatusTone.Info)
+                    StatusPill(label = "${settings.asrProvider}  →  ${settings.textTranslationProvider}", tone = StatusTone.Ok)
                 } else {
                     GroupLabel("ผู้ให้บริการแปลสด")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
