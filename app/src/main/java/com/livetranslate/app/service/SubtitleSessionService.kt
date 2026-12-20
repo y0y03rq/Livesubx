@@ -819,7 +819,9 @@ class SubtitleSessionService : Service() {
             outputChars = translated.length,
         )
         recentTranscripts.addLast(transcript)
-        recentTranslations.addLast(translated)
+        // Never feed a wrong-language model response back as translation context.
+        // Keep the source/translation deques aligned with an empty translation slot.
+        recentTranslations.addLast(if (translationAccepted) translated else "")
         while (recentTranscripts.size > HYBRID_CONTEXT_LINES) recentTranscripts.removeFirst()
         while (recentTranslations.size > HYBRID_CONTEXT_LINES) recentTranslations.removeFirst()
         publishCaptionUpdate(inputChanged = true, outputChanged = false)
