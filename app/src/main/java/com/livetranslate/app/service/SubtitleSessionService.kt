@@ -663,7 +663,9 @@ class SubtitleSessionService : Service() {
                             if (!onTarget) Log.w(TAG, "Dropped non-Thai subtitle: ${subtitle.take(60)}")
                             diag(
                                 "result",
-                                "provider=${currentSettings.translationProvider}" +
+                                "provider=" + (if (currentSettings.independentAiPipelineEnabled)
+                                    "${currentSettings.asrProvider}→${currentSettings.textTranslationProvider}"
+                                else currentSettings.translationProvider.name) +
                                     (if (usingGeminiFallback) "+gemini-fallback" else "") +
                                     " shown=$onTarget th=\"${subtitle.take(120)}\"",
                             )
@@ -748,6 +750,8 @@ class SubtitleSessionService : Service() {
     private suspend fun translateIndependentPcm(pcm: ByteArray, app: LiveTranslateApp): String {
         val asr = currentSettings.asrProvider.uppercase()
         val translator = currentSettings.textTranslationProvider.uppercase()
+        val asrStartedAtMs = android.os.SystemClock.elapsedRealtime()
+        diag("provider", "stage=asr selected=$asr started=true")
         val transcript = when (asr) {
             "CUSTOM" -> customAiClient.transcribe(
                 pcm16kMono = pcm, baseUrl = currentSettings.customBaseUrl,
@@ -772,6 +776,8 @@ class SubtitleSessionService : Service() {
             )
             else -> throw IllegalStateException("ASR Provider ไม่รองรับ: " + asr)
         }.trim()
+        val asrElapsedMs = android.os.SystemClock.elapsedRealtime() - asrStartedAtMs
+        diag("provider", "stage=asr selected=$asr result=${if (transcript.isBlank()) "empty" else "ok"} elapsed_ms=$asrElapsedMs chars=${transcript.length}")
         if (transcript.isBlank()) return ""
         com.livetranslate.app.util.SessionUsageTracker.recordAsr(pcm.size)
         overlay?.showInterimTranscript(transcript)
@@ -783,6 +789,8 @@ class SubtitleSessionService : Service() {
         }
         val translationInstructions = listOf(currentSettings.translationSystemMemory, currentSettings.translationSystemPrompt)
             .filter(String::isNotBlank).joinToString("\n\n").ifBlank { currentSettings.effectiveTranslationPrompt }
+        val translationStartedAtMs = android.os.SystemClock.elapsedRealtime()
+        diag("provider", "stage=translation selected=$translator started=true source_chars=${transcript.length}")
         val translated = when (translator) {
             "CUSTOM" -> customAiClient.translate(
                 transcript = transcript, baseUrl = currentSettings.customBaseUrl,
@@ -801,6 +809,11 @@ class SubtitleSessionService : Service() {
             )
             else -> throw IllegalStateException("Translation Provider ไม่รองรับ: " + translator)
         }
+        val translationElapsedMs = android.os.SystemClock.elapsedRealtime() - translationStartedAtMs
+        val translationAccepted = com.livetranslate.app.live.TargetLanguageGuard.accepts(
+            translated, currentSettings.targetLanguageCode,
+        )
+        diag("provider", "stage=translation selected=$translator result=${if (translated.isBlank()) "empty" else if (translationAccepted) "ok" else "wrong_language"} elapsed_ms=$translationElapsedMs output_chars=${translated.length}")
         com.livetranslate.app.util.SessionUsageTracker.recordTranslation(
             inputChars = transcript.length + translationInstructions.length,
             outputChars = translated.length,
