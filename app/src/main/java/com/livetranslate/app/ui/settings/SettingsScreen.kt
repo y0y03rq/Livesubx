@@ -118,11 +118,16 @@ fun SettingsScreen(
     }
 
     val fieldColors = appFieldColors()
-    val isGroq = settings.translationProvider != TranslationProvider.GEMINI
+    val pipelineNeedsGroq = settings.independentAiPipelineEnabled &&
+        (settings.asrProvider.equals("GROQ", true) || settings.textTranslationProvider.equals("GROQ", true))
+    val pipelineNeedsGemini = settings.independentAiPipelineEnabled &&
+        (settings.asrProvider.equals("GEMINI", true) || settings.textTranslationProvider.equals("GEMINI", true))
+    val isGroq = if (settings.independentAiPipelineEnabled) pipelineNeedsGroq
+        else settings.translationProvider != TranslationProvider.GEMINI
     val hasGeminiKey = apiKeyFields.any { it.text.isNotBlank() }
     val hasGroqKey = groqApiKeyFields.any { it.text.isNotBlank() }
-    val hybridGeminiSelected = settings.translationProvider == TranslationProvider.GROQ &&
-        groqChatModel == "gemini-hybrid"
+    val hybridGeminiSelected = (settings.translationProvider == TranslationProvider.GROQ &&
+        groqChatModel == "gemini-hybrid") || pipelineNeedsGemini
 
     Column(
         modifier = modifier
@@ -136,8 +141,54 @@ fun SettingsScreen(
             subtitle = stringResource(R.string.settings_subtitle),
         )
 
+        // ---------------------------------------------------------------- Quick AI setup
+        CategoryHeader("AI Setup", "เลือกวิธีแปลก่อน แล้วตั้งค่าเฉพาะส่วนที่ใช้งาน")
+        SectionCard {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                GroupLabel("รูปแบบการทำงาน")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ChoiceTile("แปลสดแบบรวม", "ใช้ระบบแปลสดเดิม", !settings.independentAiPipelineEnabled, Modifier.weight(1f)) {
+                        viewModel.update { it.copy(independentAiPipelineEnabled = false) }
+                    }
+                    ChoiceTile("ถอดเสียง → แปล", "เลือก AI แยกสองขั้นตอน", settings.independentAiPipelineEnabled, Modifier.weight(1f)) {
+                        viewModel.update { it.copy(independentAiPipelineEnabled = true) }
+                    }
+                }
+                if (settings.independentAiPipelineEnabled) {
+                    GroupLabel("1 · ถอดเสียง (ASR)")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ChoiceTile("Groq", "Whisper", settings.asrProvider.equals("GROQ", true), Modifier.weight(1f)) { viewModel.update { it.copy(asrProvider = "GROQ") } }
+                        ChoiceTile("Gemini", "Audio", settings.asrProvider.equals("GEMINI", true), Modifier.weight(1f)) { viewModel.update { it.copy(asrProvider = "GEMINI") } }
+                        ChoiceTile("Custom", "API ของคุณ", settings.asrProvider.equals("CUSTOM", true), Modifier.weight(1f)) { viewModel.update { it.copy(asrProvider = "CUSTOM") } }
+                    }
+                    GroupLabel("2 · แปลข้อความ (Translation)")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ChoiceTile("Groq", "Chat", settings.textTranslationProvider.equals("GROQ", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationProvider = "GROQ") } }
+                        ChoiceTile("Gemini", "Flash", settings.textTranslationProvider.equals("GEMINI", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationProvider = "GEMINI") } }
+                        ChoiceTile("Custom", "OpenAI API", settings.textTranslationProvider.equals("CUSTOM", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationProvider = "CUSTOM") } }
+                    }
+                    StatusPill(label = "${settings.asrProvider}  →  ${settings.textTranslationProvider}", tone = StatusTone.Info)
+                } else {
+                    GroupLabel("ผู้ให้บริการแปลสด")
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ChoiceTile("Gemini Live", "แปลเสียงโดยตรง", settings.translationProvider == TranslationProvider.GEMINI, Modifier.weight(1f)) {
+                            viewModel.clearTestResult()
+                            viewModel.update { it.copy(translationProvider = TranslationProvider.GEMINI) }
+                        }
+                        ChoiceTile("Groq", "Whisper + Chat", settings.translationProvider == TranslationProvider.GROQ, Modifier.weight(1f)) {
+                            viewModel.clearTestResult()
+                            viewModel.update { it.copy(translationProvider = TranslationProvider.GROQ) }
+                        }
+                    }
+                }
+                Hint("API Key, รุ่นโมเดล, Custom Endpoint และ Prompt อยู่ในการตั้งค่าขั้นสูงด้านล่าง")
+                TextButton(text = if (advancedOpen) "ซ่อนการตั้งค่าขั้นสูง" else "การตั้งค่าขั้นสูง · API Keys / Models / Prompts", onClick = { advancedOpen = !advancedOpen }, modifier = Modifier.fillMaxWidth())
+            }
+        }
+
+        if (advancedOpen) {
         // ---------------------------------------------------------------- Provider & models
-        CategoryHeader("AI Provider & Models", "เลือกผู้ให้บริการและรูปแบบการประมวลผลเสียง")
+        CategoryHeader("Advanced AI Configuration", "API Keys, รุ่นโมเดล, Fallback และค่าการเชื่อมต่อ")
         SectionTitle("ผู้ให้บริการแปลภาษา")
         SectionCard {
             Column(
@@ -182,7 +233,8 @@ fun SettingsScreen(
                     },
                     tone = if (ready) StatusTone.Ok else StatusTone.Warn,
                 )
-                if (settings.translationProvider == TranslationProvider.GROQ) {
+                if ((!settings.independentAiPipelineEnabled && settings.translationProvider == TranslationProvider.GROQ) ||
+            (settings.independentAiPipelineEnabled && pipelineNeedsGemini && pipelineNeedsGroq)) {
                     Hint(
                         if (hybridGeminiSelected) {
                             "โหมดนี้ใช้ Groq Whisper ถอดเสียง แล้วส่งข้อความให้ Gemini Flash แปลเป็นไทยโดยตรง ต้องมีทั้ง Groq และ Gemini API Key"
@@ -372,6 +424,8 @@ fun SettingsScreen(
                 }
             }
         }
+
+        } // advancedOpen
 
         // ---------------------------------------------------------------- Subtitle display
         CategoryHeader("Subtitle Display", "ปรับรูปแบบคำบรรยายและดูตัวอย่างก่อนใช้งาน")
