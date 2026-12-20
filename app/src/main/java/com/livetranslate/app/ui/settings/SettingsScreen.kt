@@ -215,6 +215,7 @@ fun SettingsScreen(
         if (advancedOpen) {
         // ---------------------------------------------------------------- Provider & models
         CategoryHeader("Advanced AI Configuration", "API Keys, รุ่นโมเดล, Fallback และค่าการเชื่อมต่อ")
+        if (!settings.independentAiPipelineEnabled) {
         SectionTitle("ผู้ให้บริการแปลภาษา")
         SectionCard {
             Column(
@@ -272,6 +273,8 @@ fun SettingsScreen(
                     )
                 }
             }
+        }
+
         }
 
         // ---------------------------------------------------------------- API key manager
@@ -385,7 +388,7 @@ fun SettingsScreen(
         }
 
         // ---------------------------------------------------------------- Provider fallback
-        if (settings.translationProvider == TranslationProvider.GROQ) {
+        if (!settings.independentAiPipelineEnabled && settings.translationProvider == TranslationProvider.GROQ) {
             SectionTitle(if (hybridGeminiSelected) "Gemini Flash API Key · จำเป็นสำหรับโหมดที่เลือก" else "Gemini สำรองอัตโนมัติ")
             SectionCard {
                 Column(
