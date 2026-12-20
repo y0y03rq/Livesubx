@@ -34,6 +34,7 @@ data class SettingsBackupPayload(
     val overlayWidthDp: Int = UserSettings.Defaults.OVERLAY_WIDTH_DP,
     val overlayHeightDp: Int = UserSettings.Defaults.OVERLAY_HEIGHT_DP,
     val apiKeys: Map<String, String> = emptyMap(),
+    val providerApiKeys: Map<String, List<String>> = emptyMap(),
 )
 
 object SettingsBackupManager {
@@ -78,6 +79,11 @@ object SettingsBackupManager {
             overlayWidthDp = settings.overlayWidthDp,
             overlayHeightDp = settings.overlayHeightDp,
             apiKeys = if (includeApiKeys) apiKeyStore.exportAllModelKeys(allIds) else emptyMap(),
+            providerApiKeys = if (includeApiKeys) mapOf(
+                "GEMINI" to apiKeyStore.getApiKeys(),
+                "GROQ" to apiKeyStore.getGroqApiKeys(),
+                "CUSTOM" to listOf(apiKeyStore.getCustomApiKey()).filter(String::isNotBlank),
+            ).filterValues { it.isNotEmpty() } else emptyMap(),
         )
         return json.encodeToString(payload)
     }
