@@ -51,6 +51,7 @@ class UserSettingsRepository(private val context: Context) {
         val selectedTranslatorModelId = stringPreferencesKey("selected_translator_model_id")
         val customModelsJson = stringPreferencesKey("custom_models_json")
         val overlayAutoHideMs = longPreferencesKey("overlay_auto_hide_ms")
+        val cacheSessionSubtitles = booleanPreferencesKey("cache_session_subtitles")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -93,6 +94,7 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.selectedTranslatorModelId] = next.selectedTranslatorModelId
             prefs[Keys.customModelsJson] = next.customModelsJson
             prefs[Keys.overlayAutoHideMs] = next.overlayAutoHideMs
+            prefs[Keys.cacheSessionSubtitles] = next.cacheSessionSubtitles
         }
     }
 
@@ -149,5 +151,6 @@ class UserSettingsRepository(private val context: Context) {
         selectedTranslatorModelId = this[Keys.selectedTranslatorModelId] ?: UserSettings.Defaults.SELECTED_TRANSLATOR_MODEL_ID,
         customModelsJson = this[Keys.customModelsJson] ?: "",
         overlayAutoHideMs = this[Keys.overlayAutoHideMs] ?: UserSettings.Defaults.OVERLAY_AUTO_HIDE_MS,
+        cacheSessionSubtitles = this[Keys.cacheSessionSubtitles] ?: true,
     )
 }

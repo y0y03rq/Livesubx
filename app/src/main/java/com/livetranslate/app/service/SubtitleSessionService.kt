@@ -197,7 +197,7 @@ class SubtitleSessionService : Service() {
         SessionBus.setStatus(SessionBus.Status.Starting, AppStrings.get(R.string.status_starting))
         diag("session", "startSession audioSource=$audioSourceMode resultCode=$resultCode")
         SessionBus.clearExport()
-        com.livetranslate.app.util.SessionHistoryCache.flushToDisk(applicationContext)
+        com.livetranslate.app.util.SessionHistoryCache.clear()
         com.livetranslate.app.util.SrtExporter.startSession()
         com.livetranslate.app.util.SessionUsageTracker.reset()
         recentTranscripts.clear()
@@ -1503,6 +1503,10 @@ class SubtitleSessionService : Service() {
         reconnectJob = null
         reconnectAttempts = 0
         flushPreview()
+        if (currentSettings.cacheSessionSubtitles) {
+            com.livetranslate.app.util.SrtExporter.persist(applicationContext)
+            com.livetranslate.app.util.SessionHistoryCache.flushToDisk(applicationContext)
+        }
         val inFull = fullInput.toString()
         val rawOut = fullOutput.toString()
         val outFull = when {

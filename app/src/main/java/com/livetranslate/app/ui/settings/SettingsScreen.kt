@@ -30,7 +30,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextFieldColors
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,7 +97,7 @@ fun SettingsScreen(
     }
     var revealKey by remember { mutableStateOf(false) }
     var revealGroqKey by remember { mutableStateOf(false) }
-    var advancedOpen by remember { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf(SettingsPage.Home) }
     var showLogViewer by remember { mutableStateOf(false) }
     var includeKeysInBackup by remember { mutableStateOf(false) }
     var backupStatus by remember { mutableStateOf<String?>(null) }
@@ -155,21 +157,80 @@ fun SettingsScreen(
     val hybridGeminiSelected = (settings.translationProvider == TranslationProvider.GROQ &&
         groqChatModel == "gemini-hybrid") || pipelineNeedsGemini
 
+
+    val needsCustom = settings.independentAiPipelineEnabled &&
+        (settings.asrProvider.equals("CUSTOM", true) || settings.textTranslationProvider.equals("CUSTOM", true))
+    val hasCustomKey = customApiKey.isNotBlank()
+    val missing = mutableListOf<String>()
+    if (settings.independentAiPipelineEnabled) {
+        if (pipelineNeedsGroq && !hasGroqKey) missing.add("Groq API key")
+        if (pipelineNeedsGemini && !hasGeminiKey) missing.add("Gemini API key")
+        if (needsCustom && !hasCustomKey) missing.add("Custom API key")
+    } else if (settings.translationProvider == TranslationProvider.GEMINI) {
+        if (!hasGeminiKey) missing.add("Gemini API key")
+    } else {
+        if (!hasGroqKey) missing.add("Groq API key")
+        if (hybridGeminiSelected && !hasGeminiKey) missing.add("Gemini API key")
+    }
+    val allReady = missing.isEmpty()
+    val systemSummary = when {
+        settings.independentAiPipelineEnabled -> "ถอดเสียง ${settings.asrProvider} → แปล ${settings.textTranslationProvider}"
+        settings.translationProvider == TranslationProvider.GEMINI -> "Gemini Live"
+        hybridGeminiSelected -> "Groq Whisper + Gemini Flash"
+        else -> "Groq Whisper + Groq Chat"
+    }
+    val groqKeyCount = groqApiKeyFields.count { it.text.isNotBlank() }
+    val geminiKeyCount = apiKeyFields.count { it.text.isNotBlank() }
+    val keysSummary = "Groq " + (if (groqKeyCount == 0) "ยังไม่มี" else "$groqKeyCount คีย์") +
+        " · Gemini " + (if (geminiKeyCount == 0) "ยังไม่มี" else "$geminiKeyCount คีย์")
+    val scroll = rememberScrollState()
+    LaunchedEffect(page) { scroll.scrollTo(0) }
+    BackHandler(enabled = page != SettingsPage.Home) { page = SettingsPage.Home }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PageTitle(
-            title = stringResource(R.string.settings_title),
-            subtitle = stringResource(R.string.settings_subtitle),
-        )
+        when (page) {
 
-        // ---------------------------------------------------------------- Quick AI setup
-        CategoryHeader("AI Setup", "เลือกวิธีแปลก่อน แล้วตั้งค่าเฉพาะส่วนที่ใช้งาน")
-        SectionCard {
+            SettingsPage.Home -> {
+                PageTitle(
+                    title = stringResource(R.string.settings_title),
+                    subtitle = stringResource(R.string.settings_subtitle),
+                )
+                SectionCard {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        StatusPill(
+                            label = if (allReady) "พร้อมแปล · $systemSummary" else "ยังไม่พร้อม · ขาด " + missing.joinToString(" และ "),
+                            tone = if (allReady) StatusTone.Ok else StatusTone.Warn,
+                        )
+                        if (!allReady) {
+                            Button(
+                                onClick = { page = SettingsPage.Keys },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColorsPrimary(),
+                            ) { Text("ใส่ API key", fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                }
+                SectionCard {
+                    NavRow("ระบบแปล", systemSummary) { page = SettingsPage.Ai }
+                    NavRow("API Keys", keysSummary) { page = SettingsPage.Keys }
+                    NavRow("ซับไตเติลลอย", "ขนาด ${settings.fontSizeSp.toInt()} sp · พื้นหลัง ${(settings.backgroundAlpha * 100).toInt()}% · สิทธิ์ overlay") { page = SettingsPage.Display }
+                    NavRow("ขั้นสูง", "Prompt & Memory · เพิ่มโมเดลของคุณเอง") { page = SettingsPage.Advanced }
+                    NavRow("ข้อมูลและเกี่ยวกับ", "สำรองข้อมูล · Log · เวอร์ชัน") { page = SettingsPage.Data }
+                }
+            }
+
+            SettingsPage.Ai -> {
+                SubPageHeader("ระบบแปล", "เลือกวิธีแปล แล้วตั้งค่าเฉพาะส่วนที่ใช้งาน") { page = SettingsPage.Home }
+                SectionCard {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 GroupLabel("รูปแบบการทำงาน")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -207,43 +268,14 @@ fun SettingsScreen(
                         }
                     }
                 }
-                Hint("API Key, รุ่นโมเดล, Custom Endpoint และ Prompt อยู่ในการตั้งค่าขั้นสูงด้านล่าง")
-                TextButton(text = if (advancedOpen) "ซ่อนการตั้งค่าขั้นสูง" else "การตั้งค่าขั้นสูง · API Keys / Models / Prompts", onClick = { advancedOpen = !advancedOpen }, modifier = Modifier.fillMaxWidth())
-            }
-        }
-
-        if (advancedOpen) {
-        // ---------------------------------------------------------------- Provider & models
-        CategoryHeader("Advanced AI Configuration", "API Keys, รุ่นโมเดล, Fallback และค่าการเชื่อมต่อ")
-        if (!settings.independentAiPipelineEnabled) {
-        SectionTitle("ผู้ให้บริการแปลภาษา")
-        SectionCard {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ChoiceTile(
-                            title = "Gemini Live",
-                            description = "แปลสดต่อเนื่อง",
-                            selected = settings.translationProvider == TranslationProvider.GEMINI,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            viewModel.clearTestResult()
-                            viewModel.update { it.copy(translationProvider = TranslationProvider.GEMINI) }
-                        }
-                        ChoiceTile(
-                            title = "Groq",
-                            description = "Whisper + Groq Chat",
-                            selected = settings.translationProvider == TranslationProvider.GROQ,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            viewModel.clearTestResult()
-                            viewModel.update { it.copy(translationProvider = TranslationProvider.GROQ) }
-                        }
                     }
                 }
+                if (!settings.independentAiPipelineEnabled) {
+                    SectionCard {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
                 val ready = when (settings.translationProvider) {
                     TranslationProvider.GEMINI -> hasGeminiKey
                     TranslationProvider.GROQ -> hasGroqKey && (!hybridGeminiSelected || hasGeminiKey)
@@ -272,13 +304,58 @@ fun SettingsScreen(
                         },
                     )
                 }
+                            if (!ready) {
+                                TextButton(
+                                    text = "ไปใส่ API key",
+                                    onClick = { page = SettingsPage.Keys },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                }
+        if (isGroq) {
+            SectionTitle("โมเดล")
+            SectionCard {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GroupLabel("ถอดเสียง (Speech-to-Text)")
+                    listOf(
+                        Triple("whisper-large-v3-turbo", "Whisper Large V3 Turbo", "เร็ว เหมาะกับแปลสด"),
+                        Triple("whisper-large-v3", "Whisper Large V3", "เน้นความแม่นยำ"),
+                    ).forEach { (model, title, desc) ->
+                        OptionRow(
+                            title = title,
+                            description = desc,
+                            selected = groqSpeechModel == model,
+                        ) { viewModel.selectGroqSpeechModel(model) }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    GroupLabel("แปลภาษา (Text LLM)")
+                    listOf(
+                        Triple("gemini-hybrid", "Gemini แปลจากข้อความ (แนะนำ)", "ภาษาไทยลื่นสุด ใช้ประโยคก่อนหน้าเป็นบริบท ต้องมี Gemini key"),
+                        Triple("openai/gpt-oss-120b", "GPT-OSS 120B", "คุณภาพและเข้าใจบริบทดี"),
+                        Triple("openai/gpt-oss-20b", "GPT-OSS 20B", "เร็วกว่า"),
+                        Triple("qwen/qwen3.8-27b", "Qwen 3.8 27B", "ตัวเลือกเพิ่มเติม"),
+                    ).forEach { (model, title, desc) ->
+                        OptionRow(
+                            title = title,
+                            description = desc,
+                            selected = groqChatModel == model,
+                        ) { viewModel.selectGroqChatModel(model) }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Hint("ภาษาต้นฉบับ: ตรวจจับอัตโนมัติ (Whisper ฟังแล้วเลือกภาษาให้เอง)")
+                }
             }
         }
+            }
 
-        }
-
-        // ---------------------------------------------------------------- API key manager
-        CategoryHeader("API Key Manager", "จัดการคีย์หลัก คีย์สำรอง และทดสอบการเชื่อมต่อ")
+            SettingsPage.Keys -> {
+                SubPageHeader("API Keys", "จัดการคีย์หลัก คีย์สำรอง และทดสอบการเชื่อมต่อ") { page = SettingsPage.Home }
+                if (isGroq || !settings.independentAiPipelineEnabled || pipelineNeedsGemini) {
         SectionTitle(if (isGroq) "Groq API Keys · สูงสุด 5 รายการ" else stringResource(R.string.settings_api))
         SectionCard {
             Column(
@@ -386,8 +463,7 @@ fun SettingsScreen(
                 }
             }
         }
-
-        // ---------------------------------------------------------------- Provider fallback
+                }
         if (!settings.independentAiPipelineEnabled && settings.translationProvider == TranslationProvider.GROQ) {
             SectionTitle(if (hybridGeminiSelected) "Gemini Flash API Key · จำเป็นสำหรับโหมดที่เลือก" else "Gemini สำรองอัตโนมัติ")
             SectionCard {
@@ -431,51 +507,29 @@ fun SettingsScreen(
                 }
             }
         }
-
-        // ---------------------------------------------------------------- Transcription & translation
-        CategoryHeader("Transcription & Translation", "แยกโมเดลถอดเสียงและโมเดลแปล พร้อมตรวจจับภาษาต้นฉบับอัตโนมัติ")
-        if (isGroq) {
-            SectionTitle("โมเดล")
-            SectionCard {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    GroupLabel("ถอดเสียง (Speech-to-Text)")
-                    listOf(
-                        Triple("whisper-large-v3-turbo", "Whisper Large V3 Turbo", "เร็ว เหมาะกับแปลสด"),
-                        Triple("whisper-large-v3", "Whisper Large V3", "เน้นความแม่นยำ"),
-                    ).forEach { (model, title, desc) ->
-                        OptionRow(
-                            title = title,
-                            description = desc,
-                            selected = groqSpeechModel == model,
-                        ) { viewModel.selectGroqSpeechModel(model) }
+                if (needsCustom) {
+                    SectionTitle("Custom API")
+                    SectionCard {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    GroupLabel("Custom AI · Connection")
+                    OutlinedTextField(value = settings.customBaseUrl, onValueChange = { v -> viewModel.update { it.copy(customBaseUrl = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Base URL") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                    OutlinedTextField(value = customApiKey, onValueChange = viewModel::updateCustomApiKey, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Custom AI API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                    OutlinedTextField(value = settings.customAsrModel, onValueChange = { v -> viewModel.update { it.copy(customAsrModel = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ASR Model") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                    OutlinedTextField(value = settings.customTranscriptionPath, onValueChange = { v -> viewModel.update { it.copy(customTranscriptionPath = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ASR Endpoint Path") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                    OutlinedTextField(value = settings.customTranslationModel, onValueChange = { v -> viewModel.update { it.copy(customTranslationModel = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Translation Model") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                    OutlinedTextField(value = settings.customChatPath, onValueChange = { v -> viewModel.update { it.copy(customChatPath = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Chat Endpoint Path") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = viewModel::saveCustomApiKey, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColorsPrimary()) { Text("บันทึก Custom Key") }
+                        Button(onClick = { viewModel.saveCustomApiKey(); viewModel.testCustomAiConnection(settings.customBaseUrl, settings.customChatPath, settings.customTranslationModel) }, modifier = Modifier.weight(1f), enabled = !testing, colors = ButtonDefaults.buttonColorsPrimary()) { Text(if (testing) "กำลังทดสอบ..." else "ทดสอบ Translation API") }
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    GroupLabel("แปลภาษา (Text LLM)")
-                    listOf(
-                        Triple("gemini-hybrid", "Gemini แปลจากข้อความ (แนะนำ)", "ภาษาไทยลื่นสุด ใช้ประโยคก่อนหน้าเป็นบริบท ต้องมี Gemini key"),
-                        Triple("openai/gpt-oss-120b", "GPT-OSS 120B", "คุณภาพและเข้าใจบริบทดี"),
-                        Triple("openai/gpt-oss-20b", "GPT-OSS 20B", "เร็วกว่า"),
-                        Triple("qwen/qwen3.8-27b", "Qwen 3.8 27B", "ตัวเลือกเพิ่มเติม"),
-                    ).forEach { (model, title, desc) ->
-                        OptionRow(
-                            title = title,
-                            description = desc,
-                            selected = groqChatModel == model,
-                        ) { viewModel.selectGroqChatModel(model) }
+                    if (!testResult.isNullOrBlank()) Hint(testResult.orEmpty())
+                        }
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Hint("ภาษาต้นฉบับ: ตรวจจับอัตโนมัติ (Whisper ฟังแล้วเลือกภาษาให้เอง)")
                 }
             }
-        }
 
-        } // advancedOpen
-
-        // ---------------------------------------------------------------- Subtitle display
-        CategoryHeader("Subtitle Display", "ปรับรูปแบบคำบรรยายและดูตัวอย่างก่อนใช้งาน")
+            SettingsPage.Display -> {
+                SubPageHeader("ซับไตเติลลอย", "รูปแบบคำบรรยาย เสียง และหน้าต่างลอย") { page = SettingsPage.Home }
         SectionTitle(stringResource(R.string.settings_appearance))
         SectionCard {
             Column(
@@ -598,35 +652,51 @@ fun SettingsScreen(
                 }
             }
         }
-
-        // ---------------------------------------------------------------- Independent AI pipeline
-        CategoryHeader("Independent AI Pipeline", "เลือกโมเดลถอดเสียงและโมเดลแปลแยกกัน พร้อมกำหนด System Memory / Prompt")
+                SectionTitle("หน้าต่างลอย")
+                SectionCard {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                GroupLabel("เวลาซ่อน Top Bar หน้าต่างลอยอัตโนมัติ (Auto-Hide)")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("2 วิ" to 2_000L, "3 วิ" to 3_000L, "5 วิ" to 5_000L, "เปิดตลอด" to 0L).forEach { (label, ms) ->
+                        val active = settings.overlayAutoHideMs == ms
+                        Button(
+                            onClick = { viewModel.update { it.copy(overlayAutoHideMs = ms) } },
+                            modifier = Modifier.weight(1f),
+                            colors = if (active) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+                        ) { Text(label, fontSize = 12.sp) }
+                    }
+                }
+                    }
+                }
+        SectionTitle(stringResource(R.string.settings_permissions))
         SectionCard {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SettingSwitchRow(
-                    title = "เปิดใช้ Independent Pipeline",
-                    summary = "แยก ASR และ Translation ออกจากกัน แทน Gemini Live แบบรวมขั้นตอน",
-                    checked = settings.independentAiPipelineEnabled,
-                    onCheckedChange = { enabled -> viewModel.update { it.copy(independentAiPipelineEnabled = enabled) } },
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(
+                    text = stringResource(R.string.settings_open_overlay),
+                    onClick = onOpenOverlayPermission,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                if (settings.independentAiPipelineEnabled) {
+                Hint(stringResource(R.string.settings_permissions_hint))
+            }
+        }
+            }
+
+            SettingsPage.Advanced -> {
+                SubPageHeader("ขั้นสูง", "Prompt, Memory และโมเดลที่เพิ่มเอง") { page = SettingsPage.Home }
+                SectionTitle("Prompt & Memory")
+                SectionCard {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (settings.independentAiPipelineEnabled) {
                     StatusPill(
                         label = "Pipeline ที่เลือก: ${settings.asrProvider} → ${settings.textTranslationProvider}",
                         tone = StatusTone.Ok,
                     )
-                    Hint("เปลี่ยนผู้ให้บริการ ASR และ Translation ได้ที่ส่วน AI Setup ด้านบน เพื่อลดตัวเลือกซ้ำซ้อน")
-                    GroupLabel("Custom AI · Connection")
-                    OutlinedTextField(value = settings.customBaseUrl, onValueChange = { v -> viewModel.update { it.copy(customBaseUrl = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Base URL") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                    OutlinedTextField(value = customApiKey, onValueChange = viewModel::updateCustomApiKey, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Custom AI API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                    OutlinedTextField(value = settings.customAsrModel, onValueChange = { v -> viewModel.update { it.copy(customAsrModel = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ASR Model") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                    OutlinedTextField(value = settings.customTranscriptionPath, onValueChange = { v -> viewModel.update { it.copy(customTranscriptionPath = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ASR Endpoint Path") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                    OutlinedTextField(value = settings.customTranslationModel, onValueChange = { v -> viewModel.update { it.copy(customTranslationModel = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Translation Model") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                    OutlinedTextField(value = settings.customChatPath, onValueChange = { v -> viewModel.update { it.copy(customChatPath = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Chat Endpoint Path") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = viewModel::saveCustomApiKey, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColorsPrimary()) { Text("บันทึก Custom Key") }
-                        Button(onClick = { viewModel.saveCustomApiKey(); viewModel.testCustomAiConnection(settings.customBaseUrl, settings.customChatPath, settings.customTranslationModel) }, modifier = Modifier.weight(1f), enabled = !testing, colors = ButtonDefaults.buttonColorsPrimary()) { Text(if (testing) "กำลังทดสอบ..." else "ทดสอบ Translation API") }
-                    }
-                    if (!testResult.isNullOrBlank()) Hint(testResult.orEmpty())
                     GroupLabel("ASR System Memory")
                     OutlinedTextField(value = settings.asrSystemMemory, onValueChange = { v -> viewModel.update { it.copy(asrSystemMemory = v) } }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 6, label = { androidx.compose.material3.Text("System Memory · ASR") }, shape = RoundedCornerShape(16.dp), colors = fieldColors)
                     GroupLabel("ASR System Prompt")
@@ -636,7 +706,7 @@ fun SettingsScreen(
                     GroupLabel("Translation System Prompt")
                     OutlinedTextField(value = settings.translationSystemPrompt, onValueChange = { v -> viewModel.update { it.copy(translationSystemPrompt = v) } }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8, label = { androidx.compose.material3.Text("System Prompt · Translation") }, shape = RoundedCornerShape(16.dp), colors = fieldColors)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { viewModel.update { it.copy(asrSystemMemory = settings.asrSystemMemory, asrSystemPrompt = settings.asrSystemPrompt, translationSystemMemory = settings.translationSystemMemory, translationSystemPrompt = settings.translationSystemPrompt) } }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColorsPrimary()) { Text("บันทึก Memory / Prompt") }
+                        Hint("บันทึกอัตโนมัติทุกครั้งที่พิมพ์")
                         TextButton(text = "ล้างทั้งหมด", onClick = { viewModel.update { it.copy(asrSystemMemory = "", asrSystemPrompt = "", translationSystemMemory = "", translationSystemPrompt = "") } })
                     }
                     val totalPromptChars = settings.translationSystemMemory.length + settings.translationSystemPrompt.length
@@ -691,19 +761,17 @@ fun SettingsScreen(
                     }
                     TextButton(text = "รีเซ็ต Prompt แปลเป็นค่าเริ่มต้น", onClick = { viewModel.update { it.copy(translationSystemPrompt = UserSettings.Defaults.DEFAULT_SYSTEM_PROMPT) } })
                     Hint("System Memory และ Prompt จะถูกบันทึกใน DataStore และส่งไปยังขั้นตอนที่เลือกจริง ส่วน API Key จัดเก็บใน EncryptedSharedPreferences")
-                } else {
-                    Hint("ปิดอยู่: แอปยังใช้ Pipeline เดิมตามตัวเลือก Gemini Live / Groq ด้านบน")
+                        } else {
+                            Hint("ใช้ได้เมื่อเลือกโหมด “ถอดเสียง → แปล” ที่หน้า ระบบแปล")
+                        }
+                    }
                 }
-            }
-        }
-
-        // ---------------------------------------------------------------- Add Custom Model to Page 1 List
-        CategoryHeader("Add Custom AI Model", "เพิ่มโมเดลใหม่ + API Key เพื่อไปโชว์ในตัวเลือกหน้าแรก")
+                SectionTitle("เพิ่มโมเดลของคุณเอง")
         SectionCard {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ChoiceTile("ตัวถอดเสียง (ASR)", "แสดงในหน้า 1", newModelIsAsr, Modifier.weight(1f)) { newModelIsAsr = true }
-                    ChoiceTile("ตัวแปลภาษา", "แสดงในหน้า 1", !newModelIsAsr, Modifier.weight(1f)) { newModelIsAsr = false }
+                    ChoiceTile("ตัวถอดเสียง (ASR)", "แสดงในหน้าหลักของแอป", newModelIsAsr, Modifier.weight(1f)) { newModelIsAsr = true }
+                    ChoiceTile("ตัวแปลภาษา", "แสดงในหน้าหลักของแอป", !newModelIsAsr, Modifier.weight(1f)) { newModelIsAsr = false }
                 }
                 OutlinedTextField(value = newModelName, onValueChange = { newModelName = it }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ชื่อโมเดล (เช่น Grok / Nemotron / MyAI)") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
                 OutlinedTextField(value = newModelBaseUrl, onValueChange = { newModelBaseUrl = it }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Base URL") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
@@ -732,7 +800,7 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) { Text("เพิ่มเข้า List หน้า 1") }
+                    ) { Text("เพิ่มเข้ารายการในหน้าหลัก") }
                     Button(
                         onClick = {
                             viewModel.updateCustomApiKey(newModelApiKey.trim())
@@ -767,24 +835,10 @@ fun SettingsScreen(
                 }
             }
         }
-
-        // ---------------------------------------------------------------- Permissions
-        SectionTitle(stringResource(R.string.settings_permissions))
-        SectionCard {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                TextButton(
-                    text = stringResource(R.string.settings_open_overlay),
-                    onClick = onOpenOverlayPermission,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Hint(stringResource(R.string.settings_permissions_hint))
             }
-        }
 
-        // ---------------------------------------------------------------- About
+            SettingsPage.Data -> {
+                SubPageHeader("ข้อมูลและเกี่ยวกับ", "สำรองข้อมูล ดู Log และข้อมูลแอป") { page = SettingsPage.Home }
         SectionTitle(stringResource(R.string.settings_about))
         SectionCard {
             val context = LocalContext.current
@@ -799,6 +853,20 @@ fun SettingsScreen(
                         " (" + BuildConfig.GIT_SHA + ")",
                     fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                SettingSwitchRow(
+                    title = "เก็บซับรอบล่าสุดไว้ส่งออกภายหลัง",
+                    summary = "เก็บต้นฉบับ + คำแปลไว้ในเครื่อง เปิดแอปใหม่แล้วบันทึกเป็น SRT/TXT/Markdown ได้ที่หน้าแรก",
+                    checked = settings.cacheSessionSubtitles,
+                    onCheckedChange = { c -> viewModel.update { it.copy(cacheSessionSubtitles = c) } },
+                )
+                TextButton(
+                    text = "ล้างซับที่เก็บไว้",
+                    onClick = {
+                        com.livetranslate.app.util.SrtExporter.clearCache(context)
+                        com.livetranslate.app.util.SessionHistoryCache.deleteDisk(context)
+                        backupStatus = "ล้างซับที่เก็บไว้แล้ว"
+                    },
                 )
                 SettingSwitchRow(
                     title = "รวม API Key ในไฟล์ Backup",
@@ -819,17 +887,6 @@ fun SettingsScreen(
                     ) { Text("Import ไฟล์ JSON") }
                 }
                 if (!backupStatus.isNullOrBlank()) Hint(backupStatus.orEmpty())
-                GroupLabel("เวลาซ่อน Top Bar หน้าต่างลอยอัตโนมัติ (Auto-Hide)")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("2 วิ" to 2_000L, "3 วิ" to 3_000L, "5 วิ" to 5_000L, "เปิดตลอด" to 0L).forEach { (label, ms) ->
-                        val active = settings.overlayAutoHideMs == ms
-                        Button(
-                            onClick = { viewModel.update { it.copy(overlayAutoHideMs = ms) } },
-                            modifier = Modifier.weight(1f),
-                            colors = if (active) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
-                        ) { Text(label, fontSize = 12.sp) }
-                    }
-                }
                 Button(
                     onClick = {
                         val srt = com.livetranslate.app.util.SrtExporter.buildSrt(bilingual = settings.bilingual)
@@ -888,7 +945,9 @@ fun SettingsScreen(
                 }
             }
         }
+            }
 
+        }
         Spacer(modifier = Modifier.height(28.dp))
     }
 }
@@ -913,31 +972,6 @@ private fun appFieldColors(): TextFieldColors {
         focusedPlaceholderColor = scheme.onSurfaceVariantSummary,
         unfocusedPlaceholderColor = scheme.onSurfaceVariantSummary,
     )
-}
-
-@Composable
-private fun CategoryHeader(
-    title: String,
-    description: String,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 14.dp, start = 4.dp, end = 4.dp, bottom = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Text(
-            text = title,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            color = Booth.Accent,
-        )
-        Text(
-            text = description,
-            fontSize = 12.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
 }
 
 @Composable
@@ -1180,5 +1214,62 @@ private fun GeminiKeyFields(
                 }
             }
         }
+    }
+}
+
+
+private enum class SettingsPage { Home, Ai, Keys, Display, Advanced, Data }
+
+@Composable
+private fun NavRow(
+    title: String,
+    summary: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(text = title, fontWeight = FontWeight.Medium)
+            Text(
+                text = summary,
+                fontSize = 12.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        Text(
+            text = "›",
+            fontSize = 22.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+    }
+}
+
+@Composable
+private fun SubPageHeader(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        TextButton(text = "‹ ตั้งค่า", onClick = onBack)
+        Text(text = title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text = subtitle,
+            fontSize = 12.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
     }
 }

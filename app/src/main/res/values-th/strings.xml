@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subtitle_export_ok">บันทึกลงดาวน์โหลดแล้ว: %1$s</string>
+    <string name="subtitle_export_fail">ส่งออกไม่สำเร็จ: %1$s</string>
+    <string name="subtitle_export_empty">ไม่มีข้อมูลให้ส่งออก</string>
+    <string name="subtitle_export_copied">คัดลอกลงคลิปบอร์ดแล้ว</string>
+    <string name="subtitle_export_srt_unavailable">รอบนี้ไม่มีซับแบบรายประโยคพร้อมเวลา ลองใช้ TXT หรือ Markdown</string>
+    <string name="export_panel_title">บันทึกซับไตเติล</string>
+    <string name="export_panel_from_session">รอบล่าสุด</string>
+    <string name="export_panel_from_cache">แคชรอบก่อนหน้า · %1$d ประโยค · %2$s</string>
+    <string name="export_panel_content">เลือกสิ่งที่จะเก็บ</string>
+    <string name="export_content_source">ต้นฉบับ</string>
+    <string name="export_content_translation">แปลไทย</string>
+    <string name="export_content_both">ทั้งสองภาษา</string>
+    <string name="export_panel_format">รูปแบบไฟล์</string>
+    <string name="export_panel_srt_note">SRT มี timestamp และต้องมีผลแบบรายประโยค (โหมด Groq หรือ Custom) ถ้าใช้ Gemini Live ให้เลือก TXT หรือ Markdown</string>
+    <string name="export_panel_save">บันทึกลงดาวน์โหลด</string>
+    <string name="export_panel_copy">คัดลอก</string>
+</resources>

@@ -96,6 +96,8 @@ class MainActivity : ComponentActivity() {
                 val session by SessionBus.state.collectAsStateWithLifecycle()
                 val settings by subtitleVm.settings.collectAsStateWithLifecycle()
                 val exportMessage by subtitleVm.exportMessage.collectAsStateWithLifecycle()
+                val cacheInfo by subtitleVm.cacheInfo.collectAsStateWithLifecycle()
+                LaunchedEffect(session.status, session.canExport) { subtitleVm.refreshCacheInfo() }
 
                 var pendingStart by remember { mutableStateOf(false) }
 
@@ -293,8 +295,10 @@ class MainActivity : ComponentActivity() {
                                         requestStartSubtitle()
                                     }
                                 },
-                                onExport = { subtitleVm.exportLastSession() },
-                                onExportSrt = { subtitleVm.exportLastSessionAsSrt() },
+                                cacheInfo = cacheInfo,
+                                onExportSession = { c, f, clip ->
+                                    subtitleVm.exportSession(c, f, fromCache = !session.canExport, toClipboard = clip)
+                                },
                                 canDrawOverlays = PermissionUtils.canDrawOverlays(this@MainActivity),
                                 onSelectAsr = { m -> scope.launch { subtitleVm.selectAsrModel(m) } },
                                 onSelectTranslator = { m -> scope.launch { subtitleVm.selectTranslatorModel(m) } },

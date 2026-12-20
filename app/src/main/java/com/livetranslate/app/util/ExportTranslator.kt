@@ -23,6 +23,8 @@ object ExportTranslator {
         sourceText: String,
         translationText: String,
         stoppedAt: LocalDateTime = LocalDateTime.now(),
+        includeSource: Boolean = true,
+        includeTranslation: Boolean = true,
     ): String {
         val timeLabel = stoppedAt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
         return buildString {
@@ -30,14 +32,18 @@ object ExportTranslator {
             appendLine()
             appendLine(AppStrings.get(R.string.export_stopped_at, timeLabel))
             appendLine()
-            appendLine(AppStrings.get(R.string.export_source))
-            appendLine()
-            appendLine(formatExportBody(sourceText))
-            appendLine()
-            appendLine(AppStrings.get(R.string.export_translation))
-            appendLine()
-            appendLine(formatExportBody(translationText))
-            appendLine()
+            if (includeSource) {
+                appendLine(AppStrings.get(R.string.export_source))
+                appendLine()
+                appendLine(formatExportBody(sourceText))
+                appendLine()
+            }
+            if (includeTranslation) {
+                appendLine(AppStrings.get(R.string.export_translation))
+                appendLine()
+                appendLine(formatExportBody(translationText))
+                appendLine()
+            }
         }
     }
 
