@@ -111,6 +111,8 @@ class SubtitleSessionService : Service() {
     private var audioSourceMode: AudioSourceMode = AudioSourceMode.MEDIA
     private var captureStarted = false
     private var stopping = false
+    /** Serializes start/stop/reconnect so double-tap or callback races cannot tear down a live session twice. */
+    private val sessionLock = Any()
 
     private var accumulatedInput = StringBuilder()
     private var accumulatedOutput = StringBuilder()
@@ -182,12 +184,15 @@ class SubtitleSessionService : Service() {
     }
 
     private fun startSession(resultCode: Int?, data: Intent?) {
-        // A previous session may still be alive (double-tap / callback race) —
-        // tear it down synchronously first so overlays and pipelines never double.
-        if (sessionJob?.isActive == true || eventsJob?.isActive == true || overlay != null) {
-            stopEverything(AppStrings.get(R.string.status_restarting))
+        synchronized(sessionLock) {
+            // A previous session may still be alive (double-tap / callback race) —
+            // tear it down synchronously first so overlays and pipelines never double.
+            if (stopping) return
+            if (sessionJob?.isActive == true || eventsJob?.isActive == true || overlay != null) {
+                stopEverything(AppStrings.get(R.string.status_restarting))
+            }
+            stopping = false
         }
-        stopping = false
         reconnectAttempts = 0
         SessionBus.setStatus(SessionBus.Status.Starting, AppStrings.get(R.string.status_starting))
         SessionBus.clearExport()
@@ -1045,7 +1050,9 @@ class SubtitleSessionService : Service() {
      * resumable and retries remain, reconnect transparently; otherwise stop.
      */
     private fun handleConnectionLoss(message: String) {
-        if (stopping || restartInProgress) return
+        synchronized(sessionLock) {
+            if (stopping || restartInProgress) return
+        }
         val client = liveClient
         // Close 1008 "session not found": the saved resumption handle is stale, so
         // retrying with it can never succeed. Drop it and start a fresh session.
@@ -1066,10 +1073,12 @@ class SubtitleSessionService : Service() {
      * special buffering is needed for a short reconnect window.
      */
     private fun scheduleReconnect(reason: String, allowFreshSession: Boolean = false) {
-        if (stopping || restartInProgress) return
-        // Failed state and Error event can both report the same loss —
-        // dedupe while a reconnect is already scheduled.
-        if (reconnectJob?.isActive == true) return
+        synchronized(sessionLock) {
+            if (stopping || restartInProgress) return
+            // Failed state and Error event can both report the same loss —
+            // dedupe while a reconnect is already scheduled.
+            if (reconnectJob?.isActive == true) return
+        }
         val client = liveClient ?: return
         val handle = client.lastResumptionHandle
         if (handle == null && !allowFreshSession) {
@@ -1456,8 +1465,10 @@ class SubtitleSessionService : Service() {
     }
 
     private fun stopEverything(message: String, error: Boolean = false) {
-        if (stopping) return
-        stopping = true
+        synchronized(sessionLock) {
+            if (stopping) return
+            stopping = true
+        }
         restartInProgress = false
         releaseJapaneseSpeechRecognition()
         sessionJob?.cancel()

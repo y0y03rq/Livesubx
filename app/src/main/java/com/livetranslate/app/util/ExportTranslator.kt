@@ -58,13 +58,13 @@ object ExportTranslator {
     /**
      * Write to public Downloads. Returns display path or content URI string.
      */
-    fun saveToDownloads(context: Context, fileName: String, content: String): Result<String> {
+    fun saveToDownloads(context: Context, fileName: String, content: String, mimeType: String = "text/markdown"): Result<String> {
         return runCatching {
             val bytes = content.toByteArray(Charsets.UTF_8)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, "text/markdown")
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                     put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }

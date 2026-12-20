@@ -63,6 +63,7 @@ fun SubtitleScreen(
     onStop: () -> Unit,
     onRestart: () -> Unit,
     onExport: () -> Unit,
+    onExportSrt: () -> Unit,
     canDrawOverlays: Boolean,
     onSelectAsr: (com.livetranslate.app.data.AiModelConfig) -> Unit = {},
     onSelectTranslator: (com.livetranslate.app.data.AiModelConfig) -> Unit = {},
@@ -412,6 +413,16 @@ fun SubtitleScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.subtitle_export_md),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Button(
+                        onClick = onExportSrt,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.subtitle_export_srt),
                             fontWeight = FontWeight.SemiBold,
                         )
                     }

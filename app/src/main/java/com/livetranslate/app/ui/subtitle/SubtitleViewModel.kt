@@ -13,7 +13,9 @@ import com.livetranslate.app.data.UserSettings
 import com.livetranslate.app.data.UserSettingsRepository
 import com.livetranslate.app.service.SessionBus
 import com.livetranslate.app.util.ExportTranslator
+import com.livetranslate.app.util.SrtExporter
 import kotlinx.coroutines.Dispatchers
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -110,6 +112,35 @@ class SubtitleViewModel(
 
     fun clearExportMessage() {
         _exportMessage.value = null
+    }
+
+    fun exportLastSessionAsSrt() {
+        val s = SessionBus.state.value
+        if (!s.canExport) {
+            _exportMessage.value = getApplication<Application>().getString(R.string.subtitle_export_empty)
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val now = LocalDateTime.now()
+            val name = "Subtitle-${now.format(DateTimeFormatter.ofPattern("MMdd-HH-mm"))}.srt"
+            val srt = SrtExporter.buildSrt(bilingual = true)
+            if (srt.isBlank()) {
+                _exportMessage.value = getApplication<Application>().getString(R.string.subtitle_export_empty)
+                return@launch
+            }
+            val result = ExportTranslator.saveToDownloads(getApplication(), name, srt, "text/subrip")
+            _exportMessage.value = result.fold(
+                onSuccess = { path ->
+                    getApplication<Application>().getString(R.string.subtitle_export_ok, path)
+                },
+                onFailure = { e ->
+                    getApplication<Application>().getString(
+                        R.string.subtitle_export_fail,
+                        e.message.orEmpty(),
+                    )
+                },
+            )
+        }
     }
 }
 

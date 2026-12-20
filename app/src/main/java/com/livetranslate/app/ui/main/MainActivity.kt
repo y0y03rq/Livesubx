@@ -294,6 +294,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onExport = { subtitleVm.exportLastSession() },
+                                onExportSrt = { subtitleVm.exportLastSessionAsSrt() },
                                 canDrawOverlays = PermissionUtils.canDrawOverlays(this@MainActivity),
                                 onSelectAsr = { m -> scope.launch { subtitleVm.selectAsrModel(m) } },
                                 onSelectTranslator = { m -> scope.launch { subtitleVm.selectTranslatorModel(m) } },
