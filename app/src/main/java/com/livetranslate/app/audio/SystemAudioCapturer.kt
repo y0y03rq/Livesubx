@@ -117,15 +117,6 @@ class SystemAudioCapturer(
             try { record?.release() } catch (_: Exception) {}
         }
     }
-        // record.stop()/release() below unblocks any in-flight read, so the
-        // capture coroutine exits on its own — no need to join it here (this
-        // method runs on the main thread during session teardown).
-        try {
-            record?.release()
-        } catch (_: Exception) {
-        }
-        audioRecord = null
-    }
 
     companion object {
         private const val TAG = "SystemAudioCapturer"
