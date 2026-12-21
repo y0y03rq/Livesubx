@@ -235,13 +235,27 @@ fun SettingsScreen(
                         ChoiceTile("Gemini", "Audio", settings.asrProvider.equals("GEMINI", true), Modifier.weight(1f)) { viewModel.update { it.copy(asrProvider = "GEMINI") } }
                         ChoiceTile("Custom", "API ของคุณ", settings.asrProvider.equals("CUSTOM", true), Modifier.weight(1f)) { viewModel.update { it.copy(asrProvider = "CUSTOM") } }
                     }
+                    GroupLabel("ASR Backup · สำรองการถอดเสียง")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ChoiceTile("ปิด", "ไม่ใช้สำรอง", settings.asrBackupProvider.equals("NONE", true), Modifier.weight(1f)) { viewModel.update { it.copy(asrBackupProvider = "NONE") } }
+                        ChoiceTile("Groq", "Whisper", settings.asrBackupProvider.equals("GROQ", true), Modifier.weight(1f)) { viewModel.update { it.copy(asrBackupProvider = "GROQ") } }
+                        ChoiceTile("Gemini", "Audio", settings.asrBackupProvider.equals("GEMINI", true), Modifier.weight(1f)) { viewModel.update { it.copy(asrBackupProvider = "GEMINI") } }
+                        ChoiceTile("Custom", "API", settings.asrBackupProvider.equals("CUSTOM", true), Modifier.weight(1f)) { viewModel.update { it.copy(asrBackupProvider = "CUSTOM") } }
+                    }
                     GroupLabel("2 · แปลข้อความ (Translation)")
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ChoiceTile("Groq", "Chat", settings.textTranslationProvider.equals("GROQ", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationProvider = "GROQ") } }
                         ChoiceTile("Gemini", "Flash", settings.textTranslationProvider.equals("GEMINI", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationProvider = "GEMINI") } }
                         ChoiceTile("Custom", "OpenAI API", settings.textTranslationProvider.equals("CUSTOM", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationProvider = "CUSTOM") } }
                     }
-                    StatusPill(label = "${settings.asrProvider}  →  ${settings.textTranslationProvider}", tone = StatusTone.Ok)
+                    GroupLabel("Translation Backup · สำรองการแปล")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ChoiceTile("ปิด", "ไม่ใช้สำรอง", settings.textTranslationBackupProvider.equals("NONE", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationBackupProvider = "NONE") } }
+                        ChoiceTile("Groq", "Chat", settings.textTranslationBackupProvider.equals("GROQ", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationBackupProvider = "GROQ") } }
+                        ChoiceTile("Gemini", "Flash", settings.textTranslationBackupProvider.equals("GEMINI", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationBackupProvider = "GEMINI") } }
+                        ChoiceTile("Custom", "API", settings.textTranslationBackupProvider.equals("CUSTOM", true), Modifier.weight(1f)) { viewModel.update { it.copy(textTranslationBackupProvider = "CUSTOM") } }
+                    }
+                    StatusPill(label = "ASR: ${settings.asrProvider} → ${settings.asrBackupProvider}  ·  แปล: ${settings.textTranslationProvider} → ${settings.textTranslationBackupProvider}", tone = StatusTone.Ok)
                 } else {
                     GroupLabel("ผู้ให้บริการแปลสด")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
