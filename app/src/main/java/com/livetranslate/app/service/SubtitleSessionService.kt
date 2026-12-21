@@ -62,6 +62,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.yield
 
 private class InvalidTranslationOutputException(message: String) : IllegalStateException(message)
+private class InvalidAsrOutputException(message: String) : IllegalStateException(message)
 
 /**
  * Foreground session: audio capture (media / mic / both) + Live WS + floating overlay.
@@ -802,8 +803,10 @@ class SubtitleSessionService : Service() {
                     ).filter(String::isNotBlank).joinToString("\n\n"),
                 )
                 else -> throw IllegalStateException("ASR Provider ไม่รองรับ: " + provider)
+            }.trim().also { transcript ->
+                if (transcript.isBlank()) throw InvalidAsrOutputException("$provider returned an empty transcript")
             }
-        }.trim()
+        }
         val asrElapsedMs = android.os.SystemClock.elapsedRealtime() - asrStartedAtMs
         diag("provider", "stage=asr selected=$asr result=${if (transcript.isBlank()) "empty" else "ok"} elapsed_ms=$asrElapsedMs chars=${transcript.length}")
         if (transcript.isBlank()) return ""
@@ -880,7 +883,8 @@ class SubtitleSessionService : Service() {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Throwable) {
-            val retryable = e is InvalidTranslationOutputException ||
+            val retryable = e is InvalidAsrOutputException ||
+                e is InvalidTranslationOutputException ||
                 e is GroqRateLimitException ||
                 e is GroqTransientException ||
                 e is GroqRefusalException ||
