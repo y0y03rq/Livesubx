@@ -249,6 +249,8 @@ class SettingsViewModel(
                     "GEMINI" -> apiKeyStore.setApiKeys(keys)
                     "GROQ" -> apiKeyStore.setGroqApiKeys(keys)
                     "CUSTOM" -> apiKeyStore.setCustomApiKey(keys.firstOrNull().orEmpty())
+                    "CUSTOM_ASR" -> apiKeyStore.setCustomAsrApiKey(keys.firstOrNull().orEmpty())
+                    "CUSTOM_TRANSLATION" -> apiKeyStore.setCustomTranslationApiKey(keys.firstOrNull().orEmpty())
                 }
             }
             update { current ->
@@ -270,6 +272,8 @@ class SettingsViewModel(
                     textTranslationProvider = payload.textTranslationProvider,
                     translationProvider = TranslationProvider.fromStorage(payload.translationProvider),
                     customBaseUrl = payload.customBaseUrl,
+                    customAsrBaseUrl = payload.customAsrBaseUrl,
+                    customTranslationBaseUrl = payload.customTranslationBaseUrl,
                     customAsrModel = payload.customAsrModel,
                     customTranslationModel = payload.customTranslationModel,
                     customTranscriptionPath = payload.customTranscriptionPath,
