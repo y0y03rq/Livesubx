@@ -83,7 +83,7 @@ data class UserSettings(
         const val CUSTOM_CHAT_PATH = "/chat/completions"
         const val SELECTED_ASR_MODEL_ID = "builtin_asr_groq_whisper"
         const val SELECTED_TRANSLATOR_MODEL_ID = "builtin_tr_gemini"
-        const val OVERLAY_AUTO_HIDE_MS = 3_000L
+        const val OVERLAY_AUTO_HIDE_MS = 4_000L
         val AUDIO_SOURCE: AudioSourceMode = AudioSourceMode.MEDIA
     }
 }
