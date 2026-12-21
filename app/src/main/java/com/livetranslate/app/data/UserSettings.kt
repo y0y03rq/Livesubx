@@ -26,6 +26,8 @@ data class UserSettings(
     val independentAiPipelineEnabled: Boolean = false,
     val asrProvider: String = Defaults.ASR_PROVIDER,
     val textTranslationProvider: String = Defaults.TEXT_TRANSLATION_PROVIDER,
+    val asrBackupProvider: String = Defaults.NO_BACKUP_PROVIDER,
+    val textTranslationBackupProvider: String = Defaults.NO_BACKUP_PROVIDER,
     val customBaseUrl: String = Defaults.CUSTOM_BASE_URL,
     val customAsrBaseUrl: String = Defaults.CUSTOM_BASE_URL,
     val customTranslationBaseUrl: String = Defaults.CUSTOM_BASE_URL,
@@ -73,6 +75,7 @@ data class UserSettings(
         const val OVERLAY_HEIGHT_DP = 120
         const val ASR_PROVIDER = "GROQ"
         const val TEXT_TRANSLATION_PROVIDER = "GROQ"
+        const val NO_BACKUP_PROVIDER = "NONE"
         const val CUSTOM_BASE_URL = "https://api.openai.com/v1"
         const val CUSTOM_ASR_MODEL = "whisper-1"
         const val CUSTOM_TRANSLATION_MODEL = "gpt-4o-mini"
