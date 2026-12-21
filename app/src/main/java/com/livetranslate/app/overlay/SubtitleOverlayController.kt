@@ -766,6 +766,18 @@ class SubtitleOverlayController(
         }
         strip.addView(restart)
 
+        val gear = roundButton(
+            "⚙", 15f,
+            "เปิดหรือปิดตั้งค่าด่วนของหน้าต่างลอย",
+            tint = Color.argb(72, 52, 130, 255),
+        ) {
+            toggleSettingsPanel(density)
+            updateTuneButtonState()
+        }.apply {
+            tuneButton = this
+        }
+        strip.addView(gear)
+
         val close = roundButton(
             "×", 16f, context.getString(R.string.overlay_close),
             tint = Color.argb(150, 220, 60, 60),
