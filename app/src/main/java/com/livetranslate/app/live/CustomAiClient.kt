@@ -93,6 +93,20 @@ class CustomAiClient {
         }
     }
 
+    suspend fun testAsrConnection(
+        baseUrl: String,
+        endpointPath: String,
+        apiKey: String,
+        model: String,
+    ): Result<String> = runCatching {
+        val silence = ByteArray(16_000)
+        val result = transcribe(
+            pcm16kMono = silence, baseUrl = baseUrl, endpointPath = endpointPath,
+            apiKey = apiKey, model = model,
+        )
+        if (result.isBlank()) "Endpoint ตอบกลับแล้ว (ไม่พบเสียงพูดในไฟล์ทดสอบ)" else result
+    }
+
     suspend fun testConnection(
         baseUrl: String,
         endpointPath: String,
