@@ -243,8 +243,19 @@ class SubtitleSessionService : Service() {
         val asrProvider = currentSettings.asrProvider.uppercase()
         val textProvider = currentSettings.textTranslationProvider.uppercase()
         val independentKeysReady = !independent || (
-            (when (asrProvider) { "CUSTOM" -> app.apiKeyStore.hasCustomApiKey(); "GROQ" -> app.apiKeyStore.hasGroqApiKey(); "GEMINI" -> app.apiKeyStore.hasApiKey(); "SENSEVOICE" -> true; else -> false }) &&
-            (when (textProvider) { "CUSTOM" -> app.apiKeyStore.hasCustomApiKey(); "GROQ" -> app.apiKeyStore.hasGroqApiKey(); "GEMINI" -> app.apiKeyStore.hasApiKey(); else -> false })
+            (when (asrProvider) {
+                "CUSTOM" -> app.apiKeyStore.hasCustomAsrApiKey()
+                "GROQ" -> app.apiKeyStore.hasGroqApiKey()
+                "GEMINI" -> app.apiKeyStore.hasApiKey()
+                "SENSEVOICE" -> true
+                else -> false
+            }) &&
+            (when (textProvider) {
+                "CUSTOM" -> app.apiKeyStore.hasCustomTranslationApiKey()
+                "GROQ" -> app.apiKeyStore.hasGroqApiKey()
+                "GEMINI" -> app.apiKeyStore.hasApiKey()
+                else -> false
+            })
         )
         val hasProviderKey = independentKeysReady && if (independent) true else when (currentSettings.translationProvider) {
             TranslationProvider.GROQ -> app.apiKeyStore.getGroqApiKey().isNotBlank() && (!needsGeminiTextKey || app.apiKeyStore.hasApiKey())
