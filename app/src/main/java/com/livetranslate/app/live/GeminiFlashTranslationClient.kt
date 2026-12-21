@@ -8,6 +8,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.io.IOException
+
+class GeminiProviderTransientException(message: String) : IOException(message)
 
 /** Text-only Gemini 3.8 Flash path used by the optional on-device Japanese ASR mode. */
 class GeminiFlashTranslationClient {
@@ -51,9 +54,10 @@ class GeminiFlashTranslationClient {
                     val detail = runCatching {
                         JSONObject(responseText).optJSONObject("error")?.optString("message")
                     }.getOrNull().orEmpty()
-                    throw IllegalStateException(
-                        detail.ifBlank { "Gemini text request failed (HTTP ${response.code})" },
-                    )
+                    if (response.code == 408 || response.code == 425 || response.code == 429 || response.code >= 500) {
+                    throw GeminiProviderTransientException(detail.ifBlank { "Gemini request temporarily failed (HTTP ${response.code})" })
+                }
+                throw IllegalStateException(detail.ifBlank { "Gemini request failed (HTTP ${response.code})" })
                 }
                 val root = JSONObject(responseText)
                 val candidates = root.optJSONArray("candidates")
@@ -114,9 +118,10 @@ class GeminiFlashTranslationClient {
                 val detail = runCatching {
                     JSONObject(responseText).optJSONObject("error")?.optString("message")
                 }.getOrNull().orEmpty()
-                throw IllegalStateException(detail.ifBlank {
-                    "Gemini text request failed (HTTP " + response.code + ")"
-                })
+                if (response.code == 408 || response.code == 425 || response.code == 429 || response.code >= 500) {
+                    throw GeminiProviderTransientException(detail.ifBlank { "Gemini request temporarily failed (HTTP ${response.code})" })
+                }
+                throw IllegalStateException(detail.ifBlank { "Gemini request failed (HTTP ${response.code})" })
             }
             val root = JSONObject(responseText)
             val outputParts = root.optJSONArray("candidates")
@@ -160,9 +165,10 @@ class GeminiFlashTranslationClient {
                 val detail = runCatching {
                     JSONObject(responseText).optJSONObject("error")?.optString("message")
                 }.getOrNull().orEmpty()
-                throw IllegalStateException(detail.ifBlank {
-                    "Gemini transcription failed (HTTP " + response.code + ")"
-                })
+                if (response.code == 408 || response.code == 425 || response.code == 429 || response.code >= 500) {
+                    throw GeminiProviderTransientException(detail.ifBlank { "Gemini request temporarily failed (HTTP ${response.code})" })
+                }
+                throw IllegalStateException(detail.ifBlank { "Gemini transcription failed (HTTP ${response.code})" })
             }
             val root = JSONObject(responseText)
             val outputParts = root.optJSONArray("candidates")
@@ -208,9 +214,10 @@ class GeminiFlashTranslationClient {
                 val detail = runCatching {
                     JSONObject(responseText).optJSONObject("error")?.optString("message")
                 }.getOrNull().orEmpty()
-                throw IllegalStateException(detail.ifBlank {
-                    "Gemini audio request failed (HTTP " + response.code + ")"
-                })
+                if (response.code == 408 || response.code == 425 || response.code == 429 || response.code >= 500) {
+                    throw GeminiProviderTransientException(detail.ifBlank { "Gemini request temporarily failed (HTTP ${response.code})" })
+                }
+                throw IllegalStateException(detail.ifBlank { "Gemini audio failed (HTTP ${response.code})" })
             }
             val root = JSONObject(responseText)
             val outputParts = root.optJSONArray("candidates")
