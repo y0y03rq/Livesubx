@@ -27,6 +27,8 @@ data class UserSettings(
     val asrProvider: String = Defaults.ASR_PROVIDER,
     val textTranslationProvider: String = Defaults.TEXT_TRANSLATION_PROVIDER,
     val customBaseUrl: String = Defaults.CUSTOM_BASE_URL,
+    val customAsrBaseUrl: String = Defaults.CUSTOM_BASE_URL,
+    val customTranslationBaseUrl: String = Defaults.CUSTOM_BASE_URL,
     val customAsrModel: String = Defaults.CUSTOM_ASR_MODEL,
     val customTranslationModel: String = Defaults.CUSTOM_TRANSLATION_MODEL,
     val customTranscriptionPath: String = Defaults.CUSTOM_TRANSCRIPTION_PATH,
