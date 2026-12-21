@@ -51,9 +51,7 @@ class CustomAiClient {
             .header("Authorization", "Bearer $apiKey")
             .post(multipart)
             .build()
-        execute(request) { body ->
-            JSONObject(body).optString("text").trim()
-        }
+        execute(request, ::parseTranscriptionResponse)
     }
 
     suspend fun translate(
@@ -90,11 +88,7 @@ class CustomAiClient {
             .header("Content-Type", "application/json")
             .post(body)
             .build()
-        execute(request) { response ->
-            JSONObject(response).optJSONArray("choices")
-                ?.optJSONObject(0)?.optJSONObject("message")
-                ?.optString("content")?.trim().orEmpty()
-        }
+        execute(request, ::parseChatCompletionResponse)
     }
 
     suspend fun testAsrConnection(
@@ -138,6 +132,37 @@ class CustomAiClient {
                     ?.optString("content")?.trim().orEmpty()
             }.ifBlank { "เชื่อมต่อสำเร็จ" }
         }
+    }
+
+    /**
+     * Treat malformed provider payloads as transport/protocol failures so the stage backup
+     * can take over instead of silently accepting an empty transcript.
+     */
+    private fun parseTranscriptionResponse(body: String): String = try {
+        val json = JSONObject(body)
+        if (!json.has("text") || json.isNull("text")) {
+            throw IOException("Custom ASR response is missing the text field")
+        }
+        json.optString("text").trim()
+    } catch (e: IOException) {
+        throw e
+    } catch (e: Exception) {
+        throw IOException("Custom ASR returned an invalid JSON response", e)
+    }
+
+    private fun parseChatCompletionResponse(body: String): String = try {
+        val choices = JSONObject(body).optJSONArray("choices")
+            ?: throw IOException("Custom Translation response is missing choices")
+        val message = choices.optJSONObject(0)?.optJSONObject("message")
+            ?: throw IOException("Custom Translation response is missing message content")
+        if (!message.has("content") || message.isNull("content")) {
+            throw IOException("Custom Translation response is missing message content")
+        }
+        message.optString("content").trim()
+    } catch (e: IOException) {
+        throw e
+    } catch (e: Exception) {
+        throw IOException("Custom Translation returned an invalid JSON response", e)
     }
 
     private fun <T> execute(request: Request, parse: (String) -> T): T {
