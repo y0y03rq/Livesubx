@@ -219,6 +219,7 @@ class SubtitleOverlayController(
     fun updateSettings(value: UserSettings) {
         val bilingualChanged = value.bilingual != settings.bilingual
         val fontChanged = value.fontSizeSp != settings.fontSizeSp
+        val autoHideChanged = value.overlayAutoHideMs != settings.overlayAutoHideMs
         settings = value
         syncingPanelControls = true
         fontSlider?.progress = (value.fontSizeSp.toInt() - 12).coerceIn(0, 20)
@@ -238,6 +239,7 @@ class SubtitleOverlayController(
             lastOutputLineCount = 0
         }
         clampAndApply(persist = false, reason = "settings")
+        if (autoHideChanged) scheduleControlsHide()
         // After mode switch, re-apply text + scroll policy
         applyTranscriptsToViews()
     }
