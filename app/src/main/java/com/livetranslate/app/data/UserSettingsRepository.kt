@@ -38,6 +38,8 @@ class UserSettingsRepository(private val context: Context) {
         val independentAiPipelineEnabled = booleanPreferencesKey("independent_ai_pipeline_enabled")
         val asrProvider = stringPreferencesKey("asr_provider")
         val textTranslationProvider = stringPreferencesKey("text_translation_provider")
+        val asrBackupProvider = stringPreferencesKey("asr_backup_provider")
+        val textTranslationBackupProvider = stringPreferencesKey("text_translation_backup_provider")
         val customBaseUrl = stringPreferencesKey("custom_base_url")
         val customAsrBaseUrl = stringPreferencesKey("custom_asr_base_url")
         val customTranslationBaseUrl = stringPreferencesKey("custom_translation_base_url")
@@ -83,6 +85,8 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.independentAiPipelineEnabled] = next.independentAiPipelineEnabled
             prefs[Keys.asrProvider] = next.asrProvider
             prefs[Keys.textTranslationProvider] = next.textTranslationProvider
+            prefs[Keys.asrBackupProvider] = next.asrBackupProvider
+            prefs[Keys.textTranslationBackupProvider] = next.textTranslationBackupProvider
             prefs[Keys.customBaseUrl] = next.customBaseUrl
             prefs[Keys.customAsrBaseUrl] = next.customAsrBaseUrl
             prefs[Keys.customTranslationBaseUrl] = next.customTranslationBaseUrl
@@ -142,6 +146,8 @@ class UserSettingsRepository(private val context: Context) {
         independentAiPipelineEnabled = this[Keys.independentAiPipelineEnabled] ?: false,
         asrProvider = this[Keys.asrProvider] ?: UserSettings.Defaults.ASR_PROVIDER,
         textTranslationProvider = this[Keys.textTranslationProvider] ?: UserSettings.Defaults.TEXT_TRANSLATION_PROVIDER,
+        asrBackupProvider = this[Keys.asrBackupProvider] ?: UserSettings.Defaults.NO_BACKUP_PROVIDER,
+        textTranslationBackupProvider = this[Keys.textTranslationBackupProvider] ?: UserSettings.Defaults.NO_BACKUP_PROVIDER,
         customBaseUrl = this[Keys.customBaseUrl] ?: UserSettings.Defaults.CUSTOM_BASE_URL,
         customAsrBaseUrl = this[Keys.customAsrBaseUrl] ?: (this[Keys.customBaseUrl] ?: UserSettings.Defaults.CUSTOM_BASE_URL),
         customTranslationBaseUrl = this[Keys.customTranslationBaseUrl] ?: (this[Keys.customBaseUrl] ?: UserSettings.Defaults.CUSTOM_BASE_URL),
