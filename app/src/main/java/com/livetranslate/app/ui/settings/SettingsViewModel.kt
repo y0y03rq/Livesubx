@@ -270,6 +270,8 @@ class SettingsViewModel(
                     independentAiPipelineEnabled = payload.independentAiPipelineEnabled,
                     asrProvider = payload.asrProvider,
                     textTranslationProvider = payload.textTranslationProvider,
+                    asrBackupProvider = payload.asrBackupProvider,
+                    textTranslationBackupProvider = payload.textTranslationBackupProvider,
                     translationProvider = TranslationProvider.fromStorage(payload.translationProvider),
                     customBaseUrl = payload.customBaseUrl,
                     customAsrBaseUrl = payload.customAsrBaseUrl,
