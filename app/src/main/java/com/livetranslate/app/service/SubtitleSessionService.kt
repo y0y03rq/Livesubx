@@ -61,6 +61,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.yield
 
+private class InvalidTranslationOutputException(message: String) : IllegalStateException(message)
+
 /**
  * Foreground session: audio capture (media / mic / both) + Live WS + floating overlay.
  */
@@ -818,7 +820,7 @@ class SubtitleSessionService : Service() {
         val translationStartedAtMs = android.os.SystemClock.elapsedRealtime()
         diag("provider", "stage=translation selected=$translator started=true source_chars=${transcript.length}")
         val translated = withStageBackup("translation", translator, currentSettings.textTranslationBackupProvider) { provider ->
-            when (provider) {
+            val candidate = when (provider) {
                 "CUSTOM" -> customAiClient.translate(
                     transcript = transcript, baseUrl = currentSettings.customTranslationBaseUrl,
                     endpointPath = currentSettings.customChatPath, apiKey = app.apiKeyStore.getCustomTranslationApiKey(),
@@ -836,6 +838,14 @@ class SubtitleSessionService : Service() {
                 )
                 else -> throw IllegalStateException("Translation Provider ไม่รองรับ: " + provider)
             }
+            val cleaned = com.livetranslate.app.live.TargetLanguageGuard.stripPlaceholders(candidate)
+            if (cleaned.isBlank()) {
+                throw InvalidTranslationOutputException("$provider returned an empty translation")
+            }
+            if (!com.livetranslate.app.live.TargetLanguageGuard.accepts(cleaned, currentSettings.targetLanguageCode)) {
+                throw InvalidTranslationOutputException("$provider returned text outside the target language")
+            }
+            cleaned
         }
         val translationElapsedMs = android.os.SystemClock.elapsedRealtime() - translationStartedAtMs
         val translationAccepted = com.livetranslate.app.live.TargetLanguageGuard.accepts(
@@ -870,7 +880,8 @@ class SubtitleSessionService : Service() {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Throwable) {
-            val retryable = e is GroqRateLimitException ||
+            val retryable = e is InvalidTranslationOutputException ||
+                e is GroqRateLimitException ||
                 e is GroqTransientException ||
                 e is GroqRefusalException ||
                 e is com.livetranslate.app.live.CustomProviderTransientException ||
