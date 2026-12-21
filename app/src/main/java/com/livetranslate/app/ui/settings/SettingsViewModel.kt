@@ -103,6 +103,49 @@ class SettingsViewModel(
 
     private val _customApiKey = MutableStateFlow(apiKeyStore.getCustomApiKey())
     val customApiKey: StateFlow<String> = _customApiKey.asStateFlow()
+    private val _customAsrApiKey = MutableStateFlow(apiKeyStore.getCustomAsrApiKey())
+    val customAsrApiKey: StateFlow<String> = _customAsrApiKey.asStateFlow()
+    private val _customTranslationApiKey = MutableStateFlow(apiKeyStore.getCustomTranslationApiKey())
+    val customTranslationApiKey: StateFlow<String> = _customTranslationApiKey.asStateFlow()
+
+    fun updateCustomAsrApiKey(value: String) { _customAsrApiKey.value = value; clearTestResult() }
+    fun updateCustomTranslationApiKey(value: String) { _customTranslationApiKey.value = value; clearTestResult() }
+    fun saveCustomAsrApiKey() { apiKeyStore.setCustomAsrApiKey(_customAsrApiKey.value) }
+    fun saveCustomTranslationApiKey() { apiKeyStore.setCustomTranslationApiKey(_customTranslationApiKey.value) }
+
+    fun testCustomAsrConnection(baseUrl: String, path: String, model: String) {
+        viewModelScope.launch {
+            _testing.value = true
+            saveCustomAsrApiKey()
+            _testResult.value = "กำลังทดสอบ Custom ASR..."
+            val result = com.livetranslate.app.live.CustomAiClient().testAsrConnection(
+                baseUrl = baseUrl, endpointPath = path,
+                apiKey = apiKeyStore.getCustomAsrApiKey(), model = model,
+            )
+            _testResult.value = result.fold(
+                onSuccess = { "ASR ตอบกลับสำเร็จ: $it" },
+                onFailure = { "ASR เชื่อมต่อไม่สำเร็จ: ${it.message ?: "ไม่ทราบสาเหตุ"}" },
+            )
+            _testing.value = false
+        }
+    }
+
+    fun testCustomTranslationConnection(baseUrl: String, path: String, model: String) {
+        viewModelScope.launch {
+            _testing.value = true
+            saveCustomTranslationApiKey()
+            _testResult.value = "กำลังทดสอบ Custom Translation..."
+            val result = com.livetranslate.app.live.CustomAiClient().testConnection(
+                baseUrl = baseUrl, endpointPath = path,
+                apiKey = apiKeyStore.getCustomTranslationApiKey(), model = model,
+            )
+            _testResult.value = result.fold(
+                onSuccess = { "Translation ตอบกลับสำเร็จ: $it" },
+                onFailure = { "Translation เชื่อมต่อไม่สำเร็จ: ${it.message ?: "ไม่ทราบสาเหตุ"}" },
+            )
+            _testing.value = false
+        }
+    }
 
     fun updateCustomApiKey(value: String) {
         _customApiKey.value = value
