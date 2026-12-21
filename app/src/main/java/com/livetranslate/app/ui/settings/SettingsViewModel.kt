@@ -253,6 +253,20 @@ class SettingsViewModel(
                     "CUSTOM_TRANSLATION" -> apiKeyStore.setCustomTranslationApiKey(keys.firstOrNull().orEmpty())
                 }
             }
+            // Refresh the visible key fields immediately after import; otherwise the
+            // encrypted store contains the restored keys while this ViewModel still
+            // displays the stale pre-import values until the screen is recreated.
+            val restoredGeminiKeys = apiKeyStore.getApiKeys()
+            _apiKeyFields.value = (restoredGeminiKeys.ifEmpty { listOf("") })
+                .map { TextFieldValue(it, TextRange(it.length)) }
+            val restoredGroqKeys = apiKeyStore.getGroqApiKeys()
+            _groqApiKeyFields.value = (restoredGroqKeys.ifEmpty { listOf("") })
+                .map { TextFieldValue(it, TextRange(it.length)) }
+            _groqApiKey.value = restoredGroqKeys.firstOrNull().orEmpty()
+            _customApiKey.value = apiKeyStore.getCustomApiKey()
+            _customAsrApiKey.value = apiKeyStore.getCustomAsrApiKey()
+            _customTranslationApiKey.value = apiKeyStore.getCustomTranslationApiKey()
+            clearTestResult()
             update { current ->
                 current.copy(
                     targetLanguageCode = payload.targetLanguageCode,
