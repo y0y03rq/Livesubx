@@ -754,9 +754,9 @@ class SubtitleSessionService : Service() {
         diag("provider", "stage=asr selected=$asr started=true")
         val transcript = when (asr) {
             "CUSTOM" -> customAiClient.transcribe(
-                pcm16kMono = pcm, baseUrl = currentSettings.customBaseUrl,
+                pcm16kMono = pcm, baseUrl = currentSettings.customAsrBaseUrl,
                 endpointPath = currentSettings.customTranscriptionPath,
-                apiKey = app.apiKeyStore.getCustomApiKey(), model = currentSettings.customAsrModel,
+                apiKey = app.apiKeyStore.getCustomAsrApiKey(), model = currentSettings.customAsrModel,
                 systemMemory = currentSettings.asrSystemMemory, systemPrompt = currentSettings.asrSystemPrompt,
             )
             "GROQ" -> groqTranslationClient.transcribePcm(
@@ -793,8 +793,8 @@ class SubtitleSessionService : Service() {
         diag("provider", "stage=translation selected=$translator started=true source_chars=${transcript.length}")
         val translated = when (translator) {
             "CUSTOM" -> customAiClient.translate(
-                transcript = transcript, baseUrl = currentSettings.customBaseUrl,
-                endpointPath = currentSettings.customChatPath, apiKey = app.apiKeyStore.getCustomApiKey(),
+                transcript = transcript, baseUrl = currentSettings.customTranslationBaseUrl,
+                endpointPath = currentSettings.customChatPath, apiKey = app.apiKeyStore.getCustomTranslationApiKey(),
                 model = currentSettings.customTranslationModel,
                 systemMemory = currentSettings.translationSystemMemory,
                 systemPrompt = currentSettings.translationSystemPrompt, previousLines = context,
