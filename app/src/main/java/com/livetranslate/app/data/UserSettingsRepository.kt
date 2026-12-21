@@ -39,6 +39,8 @@ class UserSettingsRepository(private val context: Context) {
         val asrProvider = stringPreferencesKey("asr_provider")
         val textTranslationProvider = stringPreferencesKey("text_translation_provider")
         val customBaseUrl = stringPreferencesKey("custom_base_url")
+        val customAsrBaseUrl = stringPreferencesKey("custom_asr_base_url")
+        val customTranslationBaseUrl = stringPreferencesKey("custom_translation_base_url")
         val customAsrModel = stringPreferencesKey("custom_asr_model")
         val customTranslationModel = stringPreferencesKey("custom_translation_model")
         val customTranscriptionPath = stringPreferencesKey("custom_transcription_path")
@@ -82,6 +84,8 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.asrProvider] = next.asrProvider
             prefs[Keys.textTranslationProvider] = next.textTranslationProvider
             prefs[Keys.customBaseUrl] = next.customBaseUrl
+            prefs[Keys.customAsrBaseUrl] = next.customAsrBaseUrl
+            prefs[Keys.customTranslationBaseUrl] = next.customTranslationBaseUrl
             prefs[Keys.customAsrModel] = next.customAsrModel
             prefs[Keys.customTranslationModel] = next.customTranslationModel
             prefs[Keys.customTranscriptionPath] = next.customTranscriptionPath
@@ -139,6 +143,8 @@ class UserSettingsRepository(private val context: Context) {
         asrProvider = this[Keys.asrProvider] ?: UserSettings.Defaults.ASR_PROVIDER,
         textTranslationProvider = this[Keys.textTranslationProvider] ?: UserSettings.Defaults.TEXT_TRANSLATION_PROVIDER,
         customBaseUrl = this[Keys.customBaseUrl] ?: UserSettings.Defaults.CUSTOM_BASE_URL,
+        customAsrBaseUrl = this[Keys.customAsrBaseUrl] ?: (this[Keys.customBaseUrl] ?: UserSettings.Defaults.CUSTOM_BASE_URL),
+        customTranslationBaseUrl = this[Keys.customTranslationBaseUrl] ?: (this[Keys.customBaseUrl] ?: UserSettings.Defaults.CUSTOM_BASE_URL),
         customAsrModel = this[Keys.customAsrModel] ?: UserSettings.Defaults.CUSTOM_ASR_MODEL,
         customTranslationModel = this[Keys.customTranslationModel] ?: UserSettings.Defaults.CUSTOM_TRANSLATION_MODEL,
         customTranscriptionPath = this[Keys.customTranscriptionPath] ?: UserSettings.Defaults.CUSTOM_TRANSCRIPTION_PATH,
