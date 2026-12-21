@@ -763,29 +763,31 @@ class SubtitleSessionService : Service() {
         val translator = currentSettings.textTranslationProvider.uppercase()
         val asrStartedAtMs = android.os.SystemClock.elapsedRealtime()
         diag("provider", "stage=asr selected=$asr started=true")
-        val transcript = when (asr) {
-            "CUSTOM" -> customAiClient.transcribe(
-                pcm16kMono = pcm, baseUrl = currentSettings.customAsrBaseUrl,
-                endpointPath = currentSettings.customTranscriptionPath,
-                apiKey = app.apiKeyStore.getCustomAsrApiKey(), model = currentSettings.customAsrModel,
-                systemMemory = currentSettings.asrSystemMemory, systemPrompt = currentSettings.asrSystemPrompt,
-            )
-            "GROQ" -> groqTranslationClient.transcribePcm(
-                pcm16kMono = pcm, apiKey = app.apiKeyStore.getGroqApiKey(),
-                speechModel = app.apiKeyStore.getGroqSpeechModel(),
-                prompt = listOf(currentSettings.asrSystemMemory, currentSettings.asrSystemPrompt)
-                    .filter(String::isNotBlank).joinToString("\n\n"),
-            )
-            "GEMINI" -> flashTranslationClient.transcribeAudio(
-                pcm16kMono = pcm,
-                apiKey = app.apiKeyStore.getApiKey(),
-                systemInstructions = listOf(
-                    "Transcribe the spoken audio verbatim in its original language. Do not translate, summarize, censor, or add commentary. Return only the recognized speech.",
-                    currentSettings.asrSystemMemory,
-                    currentSettings.asrSystemPrompt,
-                ).filter(String::isNotBlank).joinToString("\n\n"),
-            )
-            else -> throw IllegalStateException("ASR Provider ไม่รองรับ: " + asr)
+        val transcript = withStageBackup("asr", asr, currentSettings.asrBackupProvider) { provider ->
+            when (provider) {
+                "CUSTOM" -> customAiClient.transcribe(
+                    pcm16kMono = pcm, baseUrl = currentSettings.customAsrBaseUrl,
+                    endpointPath = currentSettings.customTranscriptionPath,
+                    apiKey = app.apiKeyStore.getCustomAsrApiKey(), model = currentSettings.customAsrModel,
+                    systemMemory = currentSettings.asrSystemMemory, systemPrompt = currentSettings.asrSystemPrompt,
+                )
+                "GROQ" -> groqTranslationClient.transcribePcm(
+                    pcm16kMono = pcm, apiKey = app.apiKeyStore.getGroqApiKey(),
+                    speechModel = app.apiKeyStore.getGroqSpeechModel(),
+                    prompt = listOf(currentSettings.asrSystemMemory, currentSettings.asrSystemPrompt)
+                        .filter(String::isNotBlank).joinToString("\n\n"),
+                )
+                "GEMINI" -> flashTranslationClient.transcribeAudio(
+                    pcm16kMono = pcm,
+                    apiKey = app.apiKeyStore.getApiKey(),
+                    systemInstructions = listOf(
+                        "Transcribe the spoken audio verbatim in its original language. Do not translate, summarize, censor, or add commentary. Return only the recognized speech.",
+                        currentSettings.asrSystemMemory,
+                        currentSettings.asrSystemPrompt,
+                    ).filter(String::isNotBlank).joinToString("\n\n"),
+                )
+                else -> throw IllegalStateException("ASR Provider ไม่รองรับ: " + provider)
+            }
         }.trim()
         val asrElapsedMs = android.os.SystemClock.elapsedRealtime() - asrStartedAtMs
         diag("provider", "stage=asr selected=$asr result=${if (transcript.isBlank()) "empty" else "ok"} elapsed_ms=$asrElapsedMs chars=${transcript.length}")
@@ -802,23 +804,25 @@ class SubtitleSessionService : Service() {
             .filter(String::isNotBlank).joinToString("\n\n").ifBlank { currentSettings.effectiveTranslationPrompt }
         val translationStartedAtMs = android.os.SystemClock.elapsedRealtime()
         diag("provider", "stage=translation selected=$translator started=true source_chars=${transcript.length}")
-        val translated = when (translator) {
-            "CUSTOM" -> customAiClient.translate(
-                transcript = transcript, baseUrl = currentSettings.customTranslationBaseUrl,
-                endpointPath = currentSettings.customChatPath, apiKey = app.apiKeyStore.getCustomTranslationApiKey(),
-                model = currentSettings.customTranslationModel,
-                systemMemory = currentSettings.translationSystemMemory,
-                systemPrompt = currentSettings.translationSystemPrompt, previousLines = context,
-            )
-            "GROQ" -> groqTranslationClient.translateTranscriptToThai(
-                transcript = transcript, apiKey = app.apiKeyStore.getGroqApiKey(),
-                chatModel = app.apiKeyStore.getGroqChatModel(), previousLines = context,
-                systemPrompt = translationInstructions,
-            )
-            "GEMINI" -> flashTranslationClient.translateTranscriptToThai(
-                transcript, context, app.apiKeyStore.getApiKey(), translationInstructions,
-            )
-            else -> throw IllegalStateException("Translation Provider ไม่รองรับ: " + translator)
+        val translated = withStageBackup("translation", translator, currentSettings.textTranslationBackupProvider) { provider ->
+            when (provider) {
+                "CUSTOM" -> customAiClient.translate(
+                    transcript = transcript, baseUrl = currentSettings.customTranslationBaseUrl,
+                    endpointPath = currentSettings.customChatPath, apiKey = app.apiKeyStore.getCustomTranslationApiKey(),
+                    model = currentSettings.customTranslationModel,
+                    systemMemory = currentSettings.translationSystemMemory,
+                    systemPrompt = currentSettings.translationSystemPrompt, previousLines = context,
+                )
+                "GROQ" -> groqTranslationClient.translateTranscriptToThai(
+                    transcript = transcript, apiKey = app.apiKeyStore.getGroqApiKey(),
+                    chatModel = app.apiKeyStore.getGroqChatModel(), previousLines = context,
+                    systemPrompt = translationInstructions,
+                )
+                "GEMINI" -> flashTranslationClient.translateTranscriptToThai(
+                    transcript, context, app.apiKeyStore.getApiKey(), translationInstructions,
+                )
+                else -> throw IllegalStateException("Translation Provider ไม่รองรับ: " + provider)
+            }
         }
         val translationElapsedMs = android.os.SystemClock.elapsedRealtime() - translationStartedAtMs
         val translationAccepted = com.livetranslate.app.live.TargetLanguageGuard.accepts(
@@ -838,6 +842,32 @@ class SubtitleSessionService : Service() {
         publishCaptionUpdate(inputChanged = true, outputChanged = false)
         return translated
     }
+    /**
+     * Each stage can fail over only to its own configured backup, and only once.
+     * Invalid credentials/configuration are not treated as transient provider failures.
+     */
+    private suspend fun <T> withStageBackup(
+        stage: String,
+        primary: String,
+        backup: String,
+        action: suspend (String) -> T,
+    ): T {
+        try {
+            return action(primary)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val retryable = e is GroqRateLimitException ||
+                e is GroqTransientException ||
+                e is GroqRefusalException ||
+                e is com.livetranslate.app.live.CustomProviderTransientException ||
+                (e is java.io.IOException && e !is com.livetranslate.app.live.CustomProviderHttpException)
+            if (!retryable || backup.equals("NONE", true) || backup.equals(primary, true)) throw e
+            diag("fallback", "stage=$stage primary=$primary backup=$backup reason=" + e.javaClass.simpleName)
+            return action(backup)
+        }
+    }
+
     /**
      * Hybrid mode: Groq Whisper transcribes each media chunk, then text translation
      * follows the configured provider priority. Gemini Flash is the first
