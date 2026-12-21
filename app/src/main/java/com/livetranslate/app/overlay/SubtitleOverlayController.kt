@@ -1085,13 +1085,28 @@ class SubtitleOverlayController(
             setTextColor(Color.rgb(125, 177, 255))
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(4), dp(4), dp(4))
-            contentDescription = "เปลี่ยนเวลาซ่อนแถบควบคุม"
-            setOnClickListener {
-                suppressNextToggle = true
+            contentDescription = "เลือกเวลาหน่วงก่อนซ่อนแถบควบคุม"
+            isClickable = true
+            setOnClickListener { anchor ->
                 val choices = listOf(3_000L, 4_000L, 5_000L, 8_000L)
-                val current = settings.overlayAutoHideMs
-                val next = choices[(choices.indexOf(current).takeIf { it >= 0 } ?: 0).let { (it + 1) % choices.size }]
-                onSettingsChanged { it.copy(overlayAutoHideMs = next) }
+                android.widget.PopupMenu(context, anchor).apply {
+                    choices.forEach { delay ->
+                        val seconds = delay / 1_000L
+                        val item = menu.add(0, delay.toInt(), seconds.toInt(), "$seconds วินาที")
+                        item.isCheckable = true
+                        item.isChecked = settings.overlayAutoHideMs == delay
+                    }
+                    setOnMenuItemClickListener { item ->
+                        val selectedDelay = item.itemId.toLong()
+                        if (selectedDelay in choices) {
+                            onSettingsChanged { it.copy(overlayAutoHideMs = selectedDelay) }
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    show()
+                }
             }
         }
         autoHideDelayRow.addView(autoHideDelayLabel)
