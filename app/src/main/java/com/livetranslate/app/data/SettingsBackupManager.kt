@@ -25,6 +25,8 @@ data class SettingsBackupPayload(
     val textTranslationProvider: String = "GROQ",
     val translationProvider: String = "GEMINI",
     val customBaseUrl: String = UserSettings.Defaults.CUSTOM_BASE_URL,
+    val customAsrBaseUrl: String = UserSettings.Defaults.CUSTOM_BASE_URL,
+    val customTranslationBaseUrl: String = UserSettings.Defaults.CUSTOM_BASE_URL,
     val customAsrModel: String = UserSettings.Defaults.CUSTOM_ASR_MODEL,
     val customTranslationModel: String = UserSettings.Defaults.CUSTOM_TRANSLATION_MODEL,
     val customTranscriptionPath: String = UserSettings.Defaults.CUSTOM_TRANSCRIPTION_PATH,
@@ -70,6 +72,8 @@ object SettingsBackupManager {
             textTranslationProvider = settings.textTranslationProvider,
             translationProvider = settings.translationProvider.name,
             customBaseUrl = settings.customBaseUrl,
+            customAsrBaseUrl = settings.customAsrBaseUrl,
+            customTranslationBaseUrl = settings.customTranslationBaseUrl,
             customAsrModel = settings.customAsrModel,
             customTranslationModel = settings.customTranslationModel,
             customTranscriptionPath = settings.customTranscriptionPath,
@@ -83,6 +87,8 @@ object SettingsBackupManager {
                 "GEMINI" to apiKeyStore.getApiKeys(),
                 "GROQ" to apiKeyStore.getGroqApiKeys(),
                 "CUSTOM" to listOf(apiKeyStore.getCustomApiKey()).filter(String::isNotBlank),
+                "CUSTOM_ASR" to listOf(apiKeyStore.getCustomAsrApiKey()).filter(String::isNotBlank),
+                "CUSTOM_TRANSLATION" to listOf(apiKeyStore.getCustomTranslationApiKey()).filter(String::isNotBlank),
             ).filterValues { it.isNotEmpty() } else emptyMap(),
         )
         return json.encodeToString(payload)
