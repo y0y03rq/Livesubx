@@ -463,7 +463,7 @@ class SubtitleSessionService : Service() {
             // Select credentials for the chosen provider.
             val key = if (currentSettings.independentAiPipelineEnabled) {
                 when (currentSettings.asrProvider.uppercase()) {
-                    "CUSTOM" -> app.apiKeyStore.getCustomApiKey()
+                    "CUSTOM" -> app.apiKeyStore.getCustomAsrApiKey()
                     "GEMINI" -> app.apiKeyStore.getApiKey()
                     "SENSEVOICE" -> "OFFLINE_SENSEVOICE"
                     else -> app.apiKeyStore.getGroqApiKey()
@@ -1416,7 +1416,7 @@ class SubtitleSessionService : Service() {
             val groqPipeline = !independent && currentSettings.translationProvider != TranslationProvider.GEMINI
             val key = if (independent) {
                 when (currentSettings.asrProvider.uppercase()) {
-                    "CUSTOM" -> app.apiKeyStore.getCustomApiKey()
+                    "CUSTOM" -> app.apiKeyStore.getCustomAsrApiKey()
                     "GEMINI" -> app.apiKeyStore.getApiKey()
                     else -> app.apiKeyStore.getGroqApiKey()
                 }
