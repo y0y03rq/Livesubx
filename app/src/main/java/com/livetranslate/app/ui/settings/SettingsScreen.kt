@@ -83,6 +83,8 @@ fun SettingsScreen(
     val groqApiKey by viewModel.groqApiKey.collectAsStateWithLifecycle()
     val groqApiKeyFields by viewModel.groqApiKeyFields.collectAsStateWithLifecycle()
     val customApiKey by viewModel.customApiKey.collectAsStateWithLifecycle()
+    val customAsrApiKey by viewModel.customAsrApiKey.collectAsStateWithLifecycle()
+    val customTranslationApiKey by viewModel.customTranslationApiKey.collectAsStateWithLifecycle()
     val groqChatModel by viewModel.groqChatModel.collectAsStateWithLifecycle()
     val groqSpeechModel by viewModel.groqSpeechModel.collectAsStateWithLifecycle()
     val testResult by viewModel.testResult.collectAsStateWithLifecycle()
@@ -91,6 +93,7 @@ fun SettingsScreen(
     var revealKey by remember { mutableStateOf(false) }
     var revealGroqKey by remember { mutableStateOf(false) }
     var showCustomAdvanced by rememberSaveable { mutableStateOf(false) }
+    var customLabTab by rememberSaveable { mutableStateOf("ASR") }
     var page by rememberSaveable { mutableStateOf(SettingsPage.Home) }
     var showLogViewer by remember { mutableStateOf(false) }
     var includeKeysInBackup by remember { mutableStateOf(false) }
@@ -139,7 +142,12 @@ fun SettingsScreen(
 
     val needsCustom = settings.independentAiPipelineEnabled &&
         (settings.asrProvider.equals("CUSTOM", true) || settings.textTranslationProvider.equals("CUSTOM", true))
-    val hasCustomKey = customApiKey.isNotBlank()
+    val hasCustomKey = when {
+        settings.asrProvider.equals("CUSTOM", true) && settings.textTranslationProvider.equals("CUSTOM", true) -> customAsrApiKey.isNotBlank() && customTranslationApiKey.isNotBlank()
+        settings.asrProvider.equals("CUSTOM", true) -> customAsrApiKey.isNotBlank()
+        settings.textTranslationProvider.equals("CUSTOM", true) -> customTranslationApiKey.isNotBlank()
+        else -> customApiKey.isNotBlank()
+    }
     val missing = mutableListOf<String>()
     if (settings.independentAiPipelineEnabled) {
         if (pipelineNeedsGroq && !hasGroqKey) missing.add("Groq API key")
@@ -487,28 +495,38 @@ fun SettingsScreen(
             }
         }
                 if (needsCustom) {
-                    SectionTitle("Custom API")
+                    SectionTitle("Custom Lab")
                     SectionCard {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    GroupLabel("Custom AI · Connection")
-                    OutlinedTextField(value = settings.customBaseUrl, onValueChange = { v -> viewModel.update { it.copy(customBaseUrl = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Base URL") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                    OutlinedTextField(value = customApiKey, onValueChange = viewModel::updateCustomApiKey, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Custom AI API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                    TextButton(
-                        text = if (showCustomAdvanced) "ซ่อนการตั้งค่า Endpoint ขั้นสูง" else "การตั้งค่า Endpoint ขั้นสูง",
-                        onClick = { showCustomAdvanced = !showCustomAdvanced },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (showCustomAdvanced) {
-                        OutlinedTextField(value = settings.customAsrModel, onValueChange = { v -> viewModel.update { it.copy(customAsrModel = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ASR Model") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                        OutlinedTextField(value = settings.customTranscriptionPath, onValueChange = { v -> viewModel.update { it.copy(customTranscriptionPath = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ASR Endpoint Path") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                        OutlinedTextField(value = settings.customTranslationModel, onValueChange = { v -> viewModel.update { it.copy(customTranslationModel = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Translation Model") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                        OutlinedTextField(value = settings.customChatPath, onValueChange = { v -> viewModel.update { it.copy(customChatPath = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Chat Endpoint Path") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = viewModel::saveCustomApiKey, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColorsPrimary()) { Text("บันทึก Custom Key") }
-                        Button(onClick = { viewModel.saveCustomApiKey(); viewModel.testCustomAiConnection(settings.customBaseUrl, settings.customChatPath, settings.customTranslationModel) }, modifier = Modifier.weight(1f), enabled = !testing, colors = ButtonDefaults.buttonColorsPrimary()) { Text(if (testing) "กำลังทดสอบ..." else "ทดสอบ Translation API") }
-                    }
-                    if (!testResult.isNullOrBlank()) Hint(testResult.orEmpty())
+                            GroupLabel("เลือกงานที่ต้องการตั้งค่า")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { customLabTab = "ASR" },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColorsPrimary(),
+                                ) { Text("ASR · ถอดเสียง") }
+                                Button(
+                                    onClick = { customLabTab = "TRANSLATION" },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColorsPrimary(),
+                                ) { Text("Translation · แปลภาษา") }
+                            }
+                            if (customLabTab == "ASR") {
+                                GroupLabel("Custom ASR")
+                                OutlinedTextField(value = settings.customAsrBaseUrl, onValueChange = { v -> viewModel.update { it.copy(customAsrBaseUrl = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ASR Base URL") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                                OutlinedTextField(value = customAsrApiKey, onValueChange = viewModel::updateCustomAsrApiKey, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ASR API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                                OutlinedTextField(value = settings.customAsrModel, onValueChange = { v -> viewModel.update { it.copy(customAsrModel = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ASR Model ID") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                                OutlinedTextField(value = settings.customTranscriptionPath, onValueChange = { v -> viewModel.update { it.copy(customTranscriptionPath = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("ASR Endpoint Path") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                                Button(onClick = { viewModel.testCustomAsrConnection(settings.customAsrBaseUrl, settings.customTranscriptionPath, settings.customAsrModel) }, modifier = Modifier.fillMaxWidth(), enabled = !testing, colors = ButtonDefaults.buttonColorsPrimary()) { Text(if (testing) "กำลังทดสอบ..." else "บันทึกและทดสอบ ASR") }
+                            } else {
+                                GroupLabel("Custom Translation")
+                                OutlinedTextField(value = settings.customTranslationBaseUrl, onValueChange = { v -> viewModel.update { it.copy(customTranslationBaseUrl = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Translation Base URL") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                                OutlinedTextField(value = customTranslationApiKey, onValueChange = viewModel::updateCustomTranslationApiKey, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Translation API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                                OutlinedTextField(value = settings.customTranslationModel, onValueChange = { v -> viewModel.update { it.copy(customTranslationModel = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Translation Model ID") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                                OutlinedTextField(value = settings.customChatPath, onValueChange = { v -> viewModel.update { it.copy(customChatPath = v) } }, modifier = Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Translation Endpoint Path") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors)
+                                Button(onClick = { viewModel.testCustomTranslationConnection(settings.customTranslationBaseUrl, settings.customChatPath, settings.customTranslationModel) }, modifier = Modifier.fillMaxWidth(), enabled = !testing, colors = ButtonDefaults.buttonColorsPrimary()) { Text(if (testing) "กำลังทดสอบ..." else "บันทึกและทดสอบ Translation") }
+                            }
+                            if (!testResult.isNullOrBlank()) Hint(testResult.orEmpty())
                         }
                     }
                 }
