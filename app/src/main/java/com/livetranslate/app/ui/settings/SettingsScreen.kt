@@ -521,12 +521,12 @@ fun SettingsScreen(
                                 Button(
                                     onClick = { customLabTab = "ASR" },
                                     modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.buttonColorsPrimary(),
+                                    colors = if (customLabTab == "ASR") ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
                                 ) { Text("ASR · ถอดเสียง") }
                                 Button(
                                     onClick = { customLabTab = "TRANSLATION" },
                                     modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.buttonColorsPrimary(),
+                                    colors = if (customLabTab == "TRANSLATION") ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
                                 ) { Text("Translation · แปลภาษา") }
                             }
                             if (customLabTab == "ASR") {
