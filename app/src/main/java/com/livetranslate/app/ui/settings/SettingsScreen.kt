@@ -150,7 +150,7 @@ fun SettingsScreen(
             (settings.textTranslationProvider.equals("CUSTOM", true) || settings.textTranslationBackupProvider.equals("CUSTOM", true)) -> customAsrApiKey.isNotBlank() && customTranslationApiKey.isNotBlank()
         settings.asrProvider.equals("CUSTOM", true) || settings.asrBackupProvider.equals("CUSTOM", true) -> customAsrApiKey.isNotBlank()
         settings.textTranslationProvider.equals("CUSTOM", true) || settings.textTranslationBackupProvider.equals("CUSTOM", true) -> customTranslationApiKey.isNotBlank()
-        else -> customApiKey.isNotBlank()
+        else -> false
     }
     val missing = mutableListOf<String>()
     if (settings.independentAiPipelineEnabled) {
