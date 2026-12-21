@@ -129,9 +129,11 @@ fun SettingsScreen(
 
     val fieldColors = appFieldColors()
     val pipelineNeedsGroq = settings.independentAiPipelineEnabled &&
-        (settings.asrProvider.equals("GROQ", true) || settings.textTranslationProvider.equals("GROQ", true))
+        (settings.asrProvider.equals("GROQ", true) || settings.textTranslationProvider.equals("GROQ", true) ||
+            settings.asrBackupProvider.equals("GROQ", true) || settings.textTranslationBackupProvider.equals("GROQ", true))
     val pipelineNeedsGemini = settings.independentAiPipelineEnabled &&
-        (settings.asrProvider.equals("GEMINI", true) || settings.textTranslationProvider.equals("GEMINI", true))
+        (settings.asrProvider.equals("GEMINI", true) || settings.textTranslationProvider.equals("GEMINI", true) ||
+            settings.asrBackupProvider.equals("GEMINI", true) || settings.textTranslationBackupProvider.equals("GEMINI", true))
     val isGroq = if (settings.independentAiPipelineEnabled) pipelineNeedsGroq
         else settings.translationProvider != TranslationProvider.GEMINI
     val hasGeminiKey = apiKeyFields.any { it.text.isNotBlank() }
@@ -141,11 +143,13 @@ fun SettingsScreen(
 
 
     val needsCustom = settings.independentAiPipelineEnabled &&
-        (settings.asrProvider.equals("CUSTOM", true) || settings.textTranslationProvider.equals("CUSTOM", true))
+        (settings.asrProvider.equals("CUSTOM", true) || settings.textTranslationProvider.equals("CUSTOM", true) ||
+            settings.asrBackupProvider.equals("CUSTOM", true) || settings.textTranslationBackupProvider.equals("CUSTOM", true))
     val hasCustomKey = when {
-        settings.asrProvider.equals("CUSTOM", true) && settings.textTranslationProvider.equals("CUSTOM", true) -> customAsrApiKey.isNotBlank() && customTranslationApiKey.isNotBlank()
-        settings.asrProvider.equals("CUSTOM", true) -> customAsrApiKey.isNotBlank()
-        settings.textTranslationProvider.equals("CUSTOM", true) -> customTranslationApiKey.isNotBlank()
+        (settings.asrProvider.equals("CUSTOM", true) || settings.asrBackupProvider.equals("CUSTOM", true)) &&
+            (settings.textTranslationProvider.equals("CUSTOM", true) || settings.textTranslationBackupProvider.equals("CUSTOM", true)) -> customAsrApiKey.isNotBlank() && customTranslationApiKey.isNotBlank()
+        settings.asrProvider.equals("CUSTOM", true) || settings.asrBackupProvider.equals("CUSTOM", true) -> customAsrApiKey.isNotBlank()
+        settings.textTranslationProvider.equals("CUSTOM", true) || settings.textTranslationBackupProvider.equals("CUSTOM", true) -> customTranslationApiKey.isNotBlank()
         else -> customApiKey.isNotBlank()
     }
     val missing = mutableListOf<String>()
