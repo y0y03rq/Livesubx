@@ -84,6 +84,8 @@ class SubtitleOverlayController(
     private var closeButton: View? = null
     private var settingsButton: View? = null
     private var tuneButton: TextView? = null
+    private var autoHideToggle: Switch? = null
+    private var autoHideDelayLabel: TextView? = null
     private var voiceGroup: LinearLayout? = null
     private var settingsPanel: LinearLayout? = null
     private var fontSlider: SeekBar? = null
@@ -224,6 +226,8 @@ class SubtitleOverlayController(
         volumeSlider?.progress = (value.translatedVolume * 100).toInt().coerceIn(0, 200)
         bilingualToggle?.isChecked = value.bilingual
         voiceToggle?.isChecked = value.playTranslatedAudio
+        autoHideToggle?.isChecked = value.overlayAutoHideMs > 0L
+        autoHideDelayLabel?.text = if (value.overlayAutoHideMs > 0L) "${value.overlayAutoHideMs / 1_000L} วินาที" else "ปิด"
         syncingPanelControls = false
         voiceGroup?.visibility = if (providerHasVoice()) View.VISIBLE else View.GONE
         applySettingsToViews()
@@ -382,6 +386,8 @@ class SubtitleOverlayController(
         fontSlider = null
         backgroundSlider = null
         volumeSlider = null
+        autoHideToggle = null
+        autoHideDelayLabel = null
         bilingualToggle = null
         voiceToggle = null
         resizeHandle = null
@@ -687,13 +693,13 @@ class SubtitleOverlayController(
             tint: Int = Color.argb(46, 255, 255, 255),
             onClick: (TextView) -> Unit,
         ): TextView = TextView(context).apply {
-            val size = (32 * density).roundToInt()
+            val size = (36 * density).roundToInt()
             layoutParams = LinearLayout.LayoutParams(size, size).apply {
                 marginStart = (2 * density).roundToInt()
                 marginEnd = (2 * density).roundToInt()
             }
             text = label
-            textSize = sizeSp
+            textSize = min(sizeSp, 16f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -1037,6 +1043,59 @@ class SubtitleOverlayController(
         ) { current, progress ->
             current.copy(backgroundAlpha = progress / 100f)
         }
+
+        autoHideToggle = Switch(context).apply {
+            text = "ซ่อนแถบควบคุมอัตโนมัติ"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            isChecked = settings.overlayAutoHideMs > 0L
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                thumbTintList = ColorStateList.valueOf(Color.WHITE)
+                trackTintList = ColorStateList.valueOf(Color.argb(155, 52, 130, 255))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(36),
+            )
+            setOnCheckedChangeListener { _, checked ->
+                if (!syncingPanelControls) {
+                    onSettingsChanged { current ->
+                        current.copy(overlayAutoHideMs = if (checked) current.overlayAutoHideMs.takeIf { it > 0L } ?: 4_000L else 0L)
+                    }
+                }
+            }
+        }
+        panel.addView(autoHideToggle)
+
+        val autoHideDelayRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28))
+        }
+        autoHideDelayRow.addView(TextView(context).apply {
+            text = "เวลาหน่วงก่อนซ่อน"
+            textSize = 11f
+            setTextColor(Color.argb(225, 255, 255, 255))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        autoHideDelayLabel = TextView(context).apply {
+            text = if (settings.overlayAutoHideMs > 0L) "${settings.overlayAutoHideMs / 1_000L} วินาที  ▾" else "ปิด  ▾"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(125, 177, 255))
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(4), dp(4), dp(4))
+            contentDescription = "เปลี่ยนเวลาซ่อนแถบควบคุม"
+            setOnClickListener {
+                suppressNextToggle = true
+                val choices = listOf(3_000L, 4_000L, 5_000L, 8_000L)
+                val current = settings.overlayAutoHideMs
+                val next = choices[(choices.indexOf(current).takeIf { it >= 0 } ?: 0).let { (it + 1) % choices.size }]
+                onSettingsChanged { it.copy(overlayAutoHideMs = next) }
+            }
+        }
+        autoHideDelayRow.addView(autoHideDelayLabel)
+        panel.addView(autoHideDelayRow)
 
         bilingualToggle = Switch(context).apply {
             text = "แสดงต้นฉบับคู่กับคำแปล"
@@ -1632,7 +1691,7 @@ class SubtitleOverlayController(
         private const val MAX_HEIGHT_FRACTION = 0.96f
         private const val PINCH_GAIN = 1.2f
         private const val TAP_TIMEOUT_MS = 400L
-        private const val CONTROLS_AUTO_HIDE_MS = 3_000L
+        private const val CONTROLS_AUTO_HIDE_MS = 4_000L
 
         /**
          * Pure decision: given the current line count, the previous one, and the
