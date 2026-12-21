@@ -17,6 +17,10 @@ import java.util.concurrent.TimeUnit
  * OpenAI-compatible custom provider client. ASR and translation use independent
  * endpoint paths and models so either stage can be routed to a different service.
  */
+class CustomProviderTransientException(message: String) : IOException(message)
+
+class CustomProviderHttpException(val statusCode: Int, message: String) : IllegalStateException(message)
+
 class CustomAiClient {
     suspend fun transcribe(
         pcm16kMono: ByteArray,
@@ -144,7 +148,9 @@ class CustomAiClient {
                     val error = JSONObject(body).opt("error")
                     if (error is JSONObject) error.optString("message") else error?.toString().orEmpty()
                 }.getOrNull().orEmpty()
-                throw IOException(detail.ifBlank { "Custom AI request failed (HTTP ${response.code})" })
+                val message = detail.ifBlank { "Custom AI request failed (HTTP ${response.code})" }
+                if (response.code == 429 || response.code >= 500) throw CustomProviderTransientException(message)
+                throw CustomProviderHttpException(response.code, message)
             }
             return parse(body)
         }
