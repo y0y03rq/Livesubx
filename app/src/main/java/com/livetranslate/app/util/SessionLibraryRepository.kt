@@ -1,0 +1,176 @@
+package com.livetranslate.app.util
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+
+data class CachedSession(
+    val id: String,
+    val title: String,
+    val sourceMediaName: String,
+    val sourceLanguageCode: String,
+    val targetLanguageCode: String,
+    val createdAtMs: Long,
+    val updatedAtMs: Long,
+    val cues: List<SrtCue>,
+    val fullSource: String = "",
+    val fullTranslation: String = "",
+    val complete: Boolean = true,
+) {
+    val cueCount: Int get() = cues.size
+}
+
+object SessionLibraryRepository {
+    private const val VERSION = 1
+    private const val DIRECTORY = "session_library"
+    private const val LEGACY_ID = "legacy-last-session"
+
+    private fun directory(context: Context): File =
+        File(context.filesDir, DIRECTORY).apply { mkdirs() }
+
+    fun create(
+        title: String,
+        sourceMediaName: String = "",
+        sourceLanguageCode: String = "auto",
+        targetLanguageCode: String = "th",
+        nowMs: Long = System.currentTimeMillis(),
+    ): CachedSession = CachedSession(
+        id = UUID.randomUUID().toString(),
+        title = title.trim().ifBlank { "Session-$nowMs" },
+        sourceMediaName = sourceMediaName.trim(),
+        sourceLanguageCode = sourceLanguageCode,
+        targetLanguageCode = targetLanguageCode,
+        createdAtMs = nowMs,
+        updatedAtMs = nowMs,
+        cues = emptyList(),
+        complete = false,
+    )
+
+    /** Atomic per-session persistence. A failed write leaves the previous valid record untouched. */
+    fun save(context: Context, session: CachedSession): CachedSession {
+        require(session.id.matches(Regex("[A-Za-z0-9_-]{1,80}"))) { "Invalid session id" }
+        require(session.cues.all { it.startMs >= 0 && it.endMs > it.startMs }) { "Invalid cue timestamps" }
+        val updated = session.copy(updatedAtMs = System.currentTimeMillis())
+        val target = File(directory(context), "${updated.id}.json")
+        val temp = File(directory(context), "${updated.id}.json.tmp")
+        val bytes = encode(updated).toByteArray(Charsets.UTF_8)
+        FileOutputStream(temp).use { stream ->
+            stream.write(bytes)
+            stream.fd.sync()
+        }
+        if (target.exists() && !target.delete()) {
+            temp.delete()
+            error("Could not replace previous session")
+        }
+        if (!temp.renameTo(target)) {
+            temp.delete()
+            error("Could not commit session cache")
+        }
+        return updated
+    }
+
+    fun list(context: Context): List<CachedSession> {
+        migrateLegacy(context)
+        return directory(context).listFiles()
+            .orEmpty()
+            .filter { it.isFile && it.extension == "json" }
+            .mapNotNull { file -> runCatching { decode(file.readText()) }.getOrNull() }
+            .sortedByDescending { it.updatedAtMs }
+    }
+
+    fun get(context: Context, id: String): CachedSession? {
+        require(id.matches(Regex("[A-Za-z0-9_-]{1,80}")))
+        val file = File(directory(context), "$id.json")
+        return runCatching { if (file.isFile) decode(file.readText()) else null }.getOrNull()
+    }
+
+    fun delete(context: Context, id: String): Boolean {
+        require(id.matches(Regex("[A-Za-z0-9_-]{1,80}")))
+        return File(directory(context), "$id.json").let { !it.exists() || it.delete() }
+    }
+
+    fun clearAll(context: Context): Int {
+        val files = directory(context).listFiles().orEmpty().filter { it.isFile && it.extension == "json" }
+        return files.count { it.delete() }
+    }
+
+    /** Imports the old single-session cache without deleting or modifying the legacy files. */
+    @Synchronized
+    fun migrateLegacy(context: Context): Boolean {
+        val dir = directory(context)
+        if (dir.listFiles().orEmpty().any { it.isFile && it.extension == "json" }) return false
+        val legacy = SrtExporter.loadCache(context)
+        if (legacy.isEmpty()) return false
+        val info = SrtExporter.cachedInfo(context)
+        val created = (info?.savedAtMs ?: System.currentTimeMillis()).coerceAtLeast(1L)
+        val record = CachedSession(
+            id = LEGACY_ID,
+            title = "Recovered previous session",
+            sourceMediaName = "",
+            sourceLanguageCode = "auto",
+            targetLanguageCode = "th",
+            createdAtMs = created,
+            updatedAtMs = created,
+            cues = legacy,
+            complete = true,
+        )
+        return runCatching { save(context, record.copy(updatedAtMs = created)); true }.getOrDefault(false)
+    }
+
+    private fun encode(session: CachedSession): String {
+        val cues = JSONArray()
+        session.cues.forEach { cue ->
+            cues.put(JSONObject()
+                .put("i", cue.index)
+                .put("s", cue.startMs)
+                .put("e", cue.endMs)
+                .put("src", cue.sourceText)
+                .put("tr", cue.translatedText))
+        }
+        return JSONObject()
+            .put("version", VERSION)
+            .put("id", session.id)
+            .put("title", session.title)
+            .put("media", session.sourceMediaName)
+            .put("sourceLanguage", session.sourceLanguageCode)
+            .put("targetLanguage", session.targetLanguageCode)
+            .put("createdAt", session.createdAtMs)
+            .put("updatedAt", session.updatedAtMs)
+            .put("fullSource", session.fullSource)
+            .put("fullTranslation", session.fullTranslation)
+            .put("complete", session.complete)
+            .put("cues", cues)
+            .toString()
+    }
+
+    private fun decode(raw: String): CachedSession {
+        val root = JSONObject(raw)
+        require(root.optInt("version") in 1..VERSION) { "Unsupported cache version" }
+        val id = root.getString("id")
+        require(id.matches(Regex("[A-Za-z0-9_-]{1,80}")))
+        val array = root.getJSONArray("cues")
+        val cues = (0 until array.length()).map { index ->
+            val cue = array.getJSONObject(index)
+            val start = cue.getLong("s")
+            val end = cue.getLong("e")
+            require(start >= 0 && end > start) { "Invalid cue timestamp" }
+            SrtCue(index + 1, start, end, cue.optString("src"), cue.optString("tr"))
+        }
+        return CachedSession(
+            id = id,
+            title = root.optString("title", "Recovered session"),
+            sourceMediaName = root.optString("media"),
+            sourceLanguageCode = root.optString("sourceLanguage", "auto"),
+            targetLanguageCode = root.optString("targetLanguage", "th"),
+            createdAtMs = root.optLong("createdAt", 0L),
+            updatedAtMs = root.optLong("updatedAt", 0L),
+            cues = cues,
+            fullSource = root.optString("fullSource"),
+            fullTranslation = root.optString("fullTranslation"),
+            complete = root.optBoolean("complete", true),
+        )
+    }
+}

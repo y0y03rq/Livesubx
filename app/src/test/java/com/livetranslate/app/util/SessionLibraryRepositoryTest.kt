@@ -1,0 +1,56 @@
+package com.livetranslate.app.util
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class SessionLibraryRepositoryTest {
+    private fun context(): Context = ApplicationProvider.getApplicationContext()
+    private fun clean() {
+        File(context().filesDir, "session_library").deleteRecursively()
+        File(context().filesDir, "history_cache").deleteRecursively()
+    }
+
+    @Test fun savesAndRestoresIndependentSessions() {
+        clean()
+        val first = SessionLibraryRepository.create("First", targetLanguageCode = "th")
+            .copy(cues = listOf(SrtCue(1, 0, 1500, "hello", "สวัสดี")))
+        val second = SessionLibraryRepository.create("Second", targetLanguageCode = "ja")
+            .copy(cues = listOf(SrtCue(1, 100, 1800, "hello", "こんにちは")))
+        SessionLibraryRepository.save(context(), first)
+        SessionLibraryRepository.save(context(), second)
+
+        val records = SessionLibraryRepository.list(context())
+        assertEquals(2, records.size)
+        assertEquals(setOf(first.id, second.id), records.map { it.id }.toSet())
+        assertEquals("สวัสดี", SessionLibraryRepository.get(context(), first.id)?.cues?.single()?.translatedText)
+    }
+
+    @Test fun deleteAndClearOnlyAffectCacheRecords() {
+        clean()
+        val session = SessionLibraryRepository.create("Keep export")
+            .copy(cues = listOf(SrtCue(1, 0, 1200, "a", "b")))
+        SessionLibraryRepository.save(context(), session)
+        val export = File(context().filesDir, "exported.srt").apply { writeText("export") }
+        assertTrue(SessionLibraryRepository.delete(context(), session.id))
+        assertTrue(export.exists())
+        assertEquals(0, SessionLibraryRepository.clearAll(context()))
+        assertFalse(File(context().filesDir, "session_library/${session.id}.json").exists())
+    }
+
+    @Test fun migratesLegacyCacheWithoutRemovingIt() {
+        clean()
+        SrtExporter.startSession()
+        SrtExporter.recordCue("source", "translation")
+        assertTrue(SrtExporter.persist(context()))
+        assertTrue(SessionLibraryRepository.migrateLegacy(context()))
+        val migrated = SessionLibraryRepository.list(context())
+        assertNotNull(migrated.firstOrNull { it.id == "legacy-last-session" })
+        assertTrue(File(context().filesDir, "history_cache/last_session_cues.json").exists())
+    }
+}
