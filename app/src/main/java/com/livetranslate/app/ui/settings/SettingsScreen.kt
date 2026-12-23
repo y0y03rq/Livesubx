@@ -175,7 +175,6 @@ fun SettingsScreen(
                     ) {
                         val modes = listOf(
                             "sensevoice_cloud" to "☁️ SenseVoice Cloud (แนะนำ)",
-                            "sensevoice_local" to "📱 SenseVoice Local (ออฟไลน์)",
                             "groq_whisper" to "⚡ Groq Whisper"
                         )
                         Row(
