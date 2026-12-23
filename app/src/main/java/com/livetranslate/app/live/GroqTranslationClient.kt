@@ -266,8 +266,8 @@ class GroqTranslationClient {
 
     internal companion object {
         /** Pseudo chat-model id: Groq transcribes, Gemini translates the text with context. */
-        const val HYBRID_GEMINI_MODEL = "gemini-hybrid"
-        const val DEFAULT_CHAT_MODEL = "openai/gpt-oss-120b"
+        const val HYBRID_GEMINI_MODEL = "qwen/qwen3.8-27b"
+        const val DEFAULT_CHAT_MODEL = "qwen/qwen3.8-27b"
 
         /** The hybrid pseudo-model is not a Groq model; when Groq must translate, use the default. */
         fun effectiveChatModel(model: String): String =
