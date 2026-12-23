@@ -1,8 +1,11 @@
 package com.livetranslate.app.ui.subtitle
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,9 +14,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,30 +34,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.livetranslate.app.R
+import com.livetranslate.app.data.AiModelConfig
 import com.livetranslate.app.data.AudioSourceMode
+import com.livetranslate.app.data.BuiltInModels
 import com.livetranslate.app.data.LanguageOption
+import com.livetranslate.app.data.ModelRole
 import com.livetranslate.app.data.SupportedLanguages
 import com.livetranslate.app.data.UserSettings
 import com.livetranslate.app.service.SessionBus
-import com.livetranslate.app.ui.components.PageTitle
-import com.livetranslate.app.ui.components.SectionCard
-import com.livetranslate.app.ui.components.StatusPill
-import com.livetranslate.app.ui.components.StatusTone
 import com.livetranslate.app.ui.theme.Booth
 import com.livetranslate.app.util.ExportContent
 import com.livetranslate.app.util.ExportFormat
+import com.livetranslate.app.util.SessionUsageTracker
 import com.livetranslate.app.util.SrtExporter
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,8 +72,8 @@ fun SubtitleScreen(
     cacheInfo: SrtExporter.CacheInfo? = null,
     onExportSession: (ExportContent, ExportFormat, Boolean) -> Unit = { _, _, _ -> },
     canDrawOverlays: Boolean,
-    onSelectAsr: (com.livetranslate.app.data.AiModelConfig) -> Unit = {},
-    onSelectTranslator: (com.livetranslate.app.data.AiModelConfig) -> Unit = {},
+    onSelectAsr: (AiModelConfig) -> Unit = {},
+    onSelectTranslator: (AiModelConfig) -> Unit = {},
 ) {
     val running = session.status == SessionBus.Status.Running ||
         session.status == SessionBus.Status.Starting
@@ -77,328 +81,285 @@ fun SubtitleScreen(
     var showTargetPicker by remember { mutableStateOf(false) }
     var showAsrPicker by remember { mutableStateOf(false) }
     var showTranslatorPicker by remember { mutableStateOf(false) }
+
     val customModels = remember(settings.customModelsJson) {
-        com.livetranslate.app.data.BuiltInModels.decodeCustomModels(settings.customModelsJson)
+        BuiltInModels.decodeCustomModels(settings.customModelsJson)
     }
     val allAsrModels = remember(customModels) {
-        com.livetranslate.app.data.BuiltInModels.defaultAsrModels +
-            customModels.filter { it.role == com.livetranslate.app.data.ModelRole.ASR }
+        BuiltInModels.defaultAsrModels + customModels.filter { it.role == ModelRole.ASR }
     }
     val allTranslatorModels = remember(customModels) {
-        com.livetranslate.app.data.BuiltInModels.defaultTranslatorModels +
-            customModels.filter { it.role == com.livetranslate.app.data.ModelRole.TRANSLATOR }
+        BuiltInModels.defaultTranslatorModels + customModels.filter { it.role == ModelRole.TRANSLATOR }
     }
     val activeAsr = allAsrModels.firstOrNull { it.id == settings.selectedAsrModelId } ?: allAsrModels.first()
     val activeTranslator = allTranslatorModels.firstOrNull { it.id == settings.selectedTranslatorModelId } ?: allTranslatorModels.first()
+    val usage by SessionUsageTracker.usage.collectAsState()
 
-    val (statusLabel, tone) = when (session.status) {
-        SessionBus.Status.Idle -> stringResource(R.string.status_idle) to StatusTone.Idle
-        SessionBus.Status.Starting -> stringResource(R.string.status_starting) to StatusTone.Working
-        SessionBus.Status.Running -> stringResource(R.string.status_running) to StatusTone.Ok
-        SessionBus.Status.Error -> stringResource(R.string.status_error) to StatusTone.Error
-        SessionBus.Status.Stopped -> stringResource(R.string.status_stopped) to StatusTone.Warn
+    val statusColor = when (session.status) {
+        SessionBus.Status.Running -> Booth.Success
+        SessionBus.Status.Starting -> Booth.Accent
+        SessionBus.Status.Error -> Booth.Danger
+        SessionBus.Status.Stopped -> Booth.Warning
+        SessionBus.Status.Idle -> Booth.TextSub
+    }
+    val statusText = when (session.status) {
+        SessionBus.Status.Running -> "LIVE"
+        SessionBus.Status.Starting -> "STARTING"
+        SessionBus.Status.Error -> "ERROR"
+        SessionBus.Status.Stopped -> "STOPPED"
+        SessionBus.Status.Idle -> "STANDBY"
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(Booth.BgVoid)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        PageTitle(
-            title = stringResource(R.string.subtitle_title),
-            subtitle = stringResource(
-                if (settings.geminiFlashTestMode) {
-                    if (settings.geminiFlashSourceLanguage ==
-                        UserSettings.Defaults.GEMINI_FLASH_SOURCE_LANGUAGE_CHINESE
-                    ) {
-                        R.string.subtitle_gemini_flash_subtitle_zh
-                    } else {
-                        R.string.subtitle_gemini_flash_subtitle_ja
-                    }
-                } else {
-                    R.string.subtitle_subtitle
-                },
-            ),
-        )
-
-        SectionCard {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+        // 1. Top Cyber-Neon Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "LiveSub",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Booth.TextMain,
+                )
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Brush.horizontalGradient(listOf(Booth.Accent, Booth.Violet)))
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.subtitle_hero_title),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
+                    Text(
+                        text = "GemiNi-Neon",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF05080F),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(statusColor.copy(alpha = 0.14f))
+                    .border(1.dp, statusColor.copy(alpha = 0.45f), RoundedCornerShape(99.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(statusColor),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (running) "$statusText · ${usage.summaryText()}" else statusText,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = statusColor,
+                )
+            }
+        }
+
+        // 2. Hero Live Control Card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF131B2E), Booth.BgCard),
+                    ),
+                )
+                .border(
+                    width = 1.2.dp,
+                    brush = Brush.horizontalGradient(
+                        if (running) listOf(Booth.Success, Booth.Accent)
+                        else listOf(Booth.Accent.copy(alpha = 0.6f), Booth.Violet.copy(alpha = 0.6f)),
+                    ),
+                    shape = RoundedCornerShape(22.dp),
+                )
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = if (running) "กำลังแปลซับไตเติลสด..." else "พร้อมแปลเสียงวิดีโอแบบเรียลไทม์",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Booth.TextMain,
+                )
+                Text(
+                    text = "${activeAsr.displayName}  ➔  ${activeTranslator.displayName}  ➔  ${stringResource(SupportedLanguages.labelResOf(settings.targetLanguageCode))}",
+                    fontSize = 12.sp,
+                    color = Booth.Accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (session.message.isNotBlank()) {
+                Text(
+                    text = session.message,
+                    fontSize = 12.sp,
+                    color = if (session.status == SessionBus.Status.Error) Booth.Danger else Booth.TextSub,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (running) Brush.horizontalGradient(listOf(Booth.Danger, Color(0xFFD92648)))
+                            else Brush.horizontalGradient(listOf(Booth.Accent, Color(0xFF00C2FF))),
                         )
-                        Text(
-                            text = stringResource(
-                                if (running) {
-                                    R.string.subtitle_hero_running
-                                } else {
-                                    R.string.subtitle_hero_idle
-                                },
-                            ),
-                            fontSize = 13.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                    StatusPill(label = statusLabel, tone = tone)
+                        .clickable { if (running) onStop() else onStart() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (running) "⏹ หยุดแปลซับ" else "▶ เริ่มแปลซับสด",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (running) Color.White else Color(0xFF040812),
+                    )
                 }
 
-                if (session.message.isNotBlank()) {
+                val canRestart = session.status != SessionBus.Status.Idle &&
+                    session.status != SessionBus.Status.Stopped
+                Box(
+                    modifier = Modifier
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Booth.BgInput)
+                        .border(1.dp, if (canRestart) Booth.BorderDim else Booth.BorderDim.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                        .clickable(enabled = canRestart) { onRestart() }
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
-                        text = session.message,
+                        text = "↻",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (canRestart) Booth.TextMain else Booth.TextSub.copy(alpha = 0.4f),
+                    )
+                }
+            }
+
+            if (!canDrawOverlays) {
+                Text(
+                    text = "⚠ ต้องเปิดสิทธิ์แสดงทับแอปอื่น (Overlay) ก่อนเริ่มใช้งาน",
+                    fontSize = 12.sp,
+                    color = Booth.Warning,
+                )
+            }
+        }
+
+        // 3. AI Pipeline Quick Selectors (2 Columns)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            NeonQuickCard(
+                label = "🎙️ ถอดเสียง (ASR)",
+                value = activeAsr.displayName,
+                accent = Booth.Accent,
+                enabled = !running,
+                onClick = { showAsrPicker = true },
+                modifier = Modifier.weight(1f),
+            )
+            NeonQuickCard(
+                label = "🤖 แปลภาษา",
+                value = activeTranslator.displayName,
+                accent = Booth.Violet,
+                enabled = !running,
+                onClick = { showTranslatorPicker = true },
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        // 4. Compact Quick Bar (Target Language + Media Only)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Booth.BgCard)
+                .border(1.dp, Booth.BorderDim, RoundedCornerShape(18.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { showTargetPicker = true },
+            ) {
+                Text("🌐 แปลเป็นภาษา (แตะเปลี่ยน)", fontSize = 11.sp, color = Booth.TextSub)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(SupportedLanguages.labelResOf(settings.targetLanguageCode)),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Booth.TextMain,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Booth.Success.copy(alpha = 0.14f))
+                    .border(1.dp, Booth.Success.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text("◉ Media Only", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Booth.Success)
+            }
+        }
+
+        // 5. Live Subtitle Preview Stage
+        if (session.outputPreview.isNotBlank() || session.inputPreview.isNotBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFF05070C))
+                    .border(1.dp, Booth.Accent.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("LIVE PREVIEW", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Booth.Accent)
+                if (session.inputPreview.isNotBlank()) {
+                    Text(
+                        text = session.inputPreview,
                         fontSize = 13.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                        color = Booth.TextSub,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = { if (running) onStop() else onStart() },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp),
-                        colors = if (running) {
-                            ButtonDefaults.buttonColors()
-                        } else {
-                            ButtonDefaults.buttonColorsPrimary()
-                        },
-                    ) {
-                        Text(
-                            text = stringResource(
-                                if (running) R.string.subtitle_stop else R.string.subtitle_start,
-                            ),
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp,
-                        )
-                    }
-                    Button(
-                        onClick = onRestart,
-                        modifier = Modifier.height(50.dp),
-                        colors = ButtonDefaults.buttonColors(),
-                        enabled = session.status != SessionBus.Status.Idle &&
-                            session.status != SessionBus.Status.Stopped,
-                    ) {
-                        Text("↻ เริ่มใหม่", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    }
-                }
-
-                if (!canDrawOverlays) {
+                if (session.outputPreview.isNotBlank()) {
                     Text(
-                        text = stringResource(R.string.subtitle_need_overlay),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        fontSize = 12.sp,
-                    )
-                }
-            }
-        }
-
-        SectionCard {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "AI ENGINE",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    val usage by com.livetranslate.app.util.SessionUsageTracker.usage.collectAsState()
-                    Text(
-                        text = if (running) "● LIVE · ${usage.summaryText()}" else "● STANDBY",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (running) Booth.Success else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-                val independent = settings.independentAiPipelineEnabled
-                val asrName = when (settings.asrProvider.uppercase()) {
-                    "CUSTOM" -> "Custom AI"
-                    "GEMINI" -> "Gemini"
-                    else -> "Groq Whisper"
-                }
-                val translationName = when (settings.textTranslationProvider.uppercase()) {
-                    "CUSTOM" -> "Custom AI"
-                    "GEMINI" -> "Gemini Flash"
-                    else -> "Groq Chat"
-                }
-                val engineTitle = if (independent) "$asrName  +  $translationName" else when (settings.translationProvider) {
-                    com.livetranslate.app.data.TranslationProvider.GEMINI -> "Gemini Live"
-                    com.livetranslate.app.data.TranslationProvider.GROQ -> "Groq"
-                }
-                val engineDescription = if (independent) {
-                    "แยกถอดเสียงและแปลข้อความตาม Provider ที่เลือก"
-                } else when (settings.translationProvider) {
-                    com.livetranslate.app.data.TranslationProvider.GEMINI -> "ตรวจจับเสียงและแปลแบบ Live"
-                    com.livetranslate.app.data.TranslationProvider.GROQ -> "Groq Whisper และ Groq Chat"
-                }
-                val engineFlow = if (independent) {
-                    "Media audio  →  $asrName  →  $translationName  →  Thai"
-                } else when (settings.translationProvider) {
-                    com.livetranslate.app.data.TranslationProvider.GEMINI ->
-                        "Media audio  →  Gemini Live  →  Thai subtitles"
-                    com.livetranslate.app.data.TranslationProvider.GROQ ->
-                        "Media audio  →  Whisper  →  Groq Chat  →  Thai"
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = engineTitle, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = engineDescription,
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                    StatusPill(
-                        label = if (running) "กำลังทำงาน" else "พร้อมเริ่ม",
-                        tone = if (running) StatusTone.Ok else StatusTone.Idle,
-                    )
-                }
-                Text(
-                    text = engineFlow,
-                    fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    LanguageChip(
-                        title = "AI ถอดเสียง (ASR)",
-                        value = activeAsr.displayName,
-                        onClick = { if (!running) showAsrPicker = true },
-                        modifier = Modifier.weight(1f),
-                    )
-                    LanguageChip(
-                        title = "AI แปลภาษา",
-                        value = activeTranslator.displayName,
-                        onClick = { if (!running) showTranslatorPicker = true },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-
-        if (settings.geminiFlashTestMode) {
-            SectionCard {
-                Text(
-                    text = stringResource(
-                        if (settings.geminiFlashSourceLanguage ==
-                            UserSettings.Defaults.GEMINI_FLASH_SOURCE_LANGUAGE_CHINESE
-                        ) {
-                            R.string.subtitle_gemini_flash_input_hint_zh
-                        } else {
-                            R.string.subtitle_gemini_flash_input_hint_ja
-                        },
-                    ),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    fontSize = 13.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        } else {
-            SmallTitle(
-                text = stringResource(R.string.subtitle_language),
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
-            SectionCard {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    LanguageChip(
-                        title = stringResource(R.string.subtitle_target),
-                        value = stringResource(SupportedLanguages.labelResOf(settings.targetLanguageCode)),
-                        onClick = { showTargetPicker = true },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        text = stringResource(R.string.subtitle_target_hint),
-                        fontSize = 12.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-
-            SectionCard {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "แหล่งเสียง",
-                        fontSize = 12.sp,
+                        text = session.outputPreview,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = Booth.TextMain,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("◉", color = Booth.Accent, fontSize = 18.sp)
-                        Column(
-                            modifier = Modifier.padding(start = 10.dp).weight(1f),
-                        ) {
-                            Text("Media Only", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text(
-                                "รับเสียงจากวิดีโอหรือสื่อที่เล่นบนอุปกรณ์เท่านั้น",
-                                fontSize = 12.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                        }
-                        StatusPill(label = "เปิดใช้งาน", tone = StatusTone.Ok)
-                    }
-                }
-            }
-        }
-
-        if (session.outputPreview.isNotBlank() || session.inputPreview.isNotBlank()) {
-            SmallTitle(
-                text = stringResource(R.string.subtitle_preview),
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
-            SectionCard {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (session.inputPreview.isNotBlank()) {
-                        Text(
-                            text = session.inputPreview,
-                            fontSize = 13.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (session.outputPreview.isNotBlank()) {
-                        Text(
-                            text = session.outputPreview,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
         }
@@ -411,44 +372,22 @@ fun SubtitleScreen(
                 onExport = onExportSession,
             )
         }
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(Modifier.height(24.dp))
     }
 
     if (showAsrPicker) {
-        ModalBottomSheet(
-            onDismissRequest = { showAsrPicker = false },
-            containerColor = MiuixTheme.colorScheme.surfaceContainer,
-        ) {
+        ModalBottomSheet(onDismissRequest = { showAsrPicker = false }, containerColor = Booth.BgCard) {
             Column(modifier = Modifier.padding(bottom = 24.dp)) {
-                Text(
-                    text = "เลือก AI ถอดเสียง (ASR)",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
+                Text("เลือก AI ถอดเสียง (ASR)", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Booth.TextMain, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 allAsrModels.forEach { m ->
                     val sel = m.id == activeAsr.id
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onSelectAsr(m)
-                                showAsrPicker = false
-                            }
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        modifier = Modifier.fillMaxWidth().clickable { onSelectAsr(m); showAsrPicker = false }.padding(horizontal = 20.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = m.displayName,
-                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (sel) Booth.Accent else MiuixTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = if (m.isOffline) "Offline · ดาวน์โหลดลงเครื่อง" else m.modelId,
-                                fontSize = 12.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
+                            Text(m.displayName, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, color = if (sel) Booth.Accent else Booth.TextMain)
+                            Text(if (m.isOffline) "Offline · ดาวน์โหลดลงเครื่อง" else m.modelId, fontSize = 12.sp, color = Booth.TextSub)
                         }
                         if (sel) Text("✓", color = Booth.Accent, fontWeight = FontWeight.Bold)
                     }
@@ -458,42 +397,20 @@ fun SubtitleScreen(
     }
 
     if (showTranslatorPicker) {
-        ModalBottomSheet(
-            onDismissRequest = { showTranslatorPicker = false },
-            containerColor = MiuixTheme.colorScheme.surfaceContainer,
-        ) {
+        ModalBottomSheet(onDismissRequest = { showTranslatorPicker = false }, containerColor = Booth.BgCard) {
             Column(modifier = Modifier.padding(bottom = 24.dp)) {
-                Text(
-                    text = "เลือก AI แปลภาษา",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
+                Text("เลือก AI แปลภาษา", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Booth.TextMain, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 allTranslatorModels.forEach { m ->
                     val sel = m.id == activeTranslator.id
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onSelectTranslator(m)
-                                showTranslatorPicker = false
-                            }
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        modifier = Modifier.fillMaxWidth().clickable { onSelectTranslator(m); showTranslatorPicker = false }.padding(horizontal = 20.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = m.displayName,
-                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (sel) Booth.Accent else MiuixTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = m.modelId.ifBlank { m.baseUrl },
-                                fontSize = 12.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
+                            Text(m.displayName, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, color = if (sel) Booth.Violet else Booth.TextMain)
+                            Text(m.modelId.ifBlank { m.baseUrl }, fontSize = 12.sp, color = Booth.TextSub)
                         }
-                        if (sel) Text("✓", color = Booth.Accent, fontWeight = FontWeight.Bold)
+                        if (sel) Text("✓", color = Booth.Violet, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -504,48 +421,18 @@ fun SubtitleScreen(
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val options: List<LanguageOption> = SupportedLanguages.targetOptions
         val selected = settings.targetLanguageCode
-        ModalBottomSheet(
-            onDismissRequest = { showTargetPicker = false },
-            sheetState = sheetState,
-            containerColor = MiuixTheme.colorScheme.surfaceContainer,
-        ) {
+          ModalBottomSheet(onDismissRequest = { showTargetPicker = false }, sheetState = sheetState, containerColor = Booth.BgCard) {
             Column(modifier = Modifier.padding(bottom = 24.dp)) {
-                Text(
-                    text = stringResource(R.string.subtitle_pick_target),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
+                Text(stringResource(R.string.subtitle_pick_target), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Booth.TextMain, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 LazyColumn(modifier = Modifier.heightIn(max = 520.dp)) {
                     itemsIndexed(options) { _, option ->
                         val selectedRow = option.code == selected
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onTargetLanguage(option.code)
-                                    showTargetPicker = false
-                                }
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                            modifier = Modifier.fillMaxWidth().clickable { onTargetLanguage(option.code); showTargetPicker = false }.padding(horizontal = 20.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = stringResource(option.labelRes),
-                                modifier = Modifier.weight(1f),
-                                fontWeight = if (selectedRow) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selectedRow) {
-                                    Booth.Accent
-                                } else {
-                                    MiuixTheme.colorScheme.onSurface
-                                },
-                            )
-                            if (selectedRow) {
-                                Text(
-                                    text = stringResource(R.string.subtitle_selected),
-                                    color = Booth.Accent,
-                                    fontSize = 13.sp,
-                                )
-                            }
+                            Text(stringResource(option.labelRes), modifier = Modifier.weight(1f), fontWeight = if (selectedRow) FontWeight.Bold else FontWeight.Normal, color = if (selectedRow) Booth.Accent else Booth.TextMain)
+                            if (selectedRow) Text(stringResource(R.string.subtitle_selected), color = Booth.Accent, fontSize = 13.sp)
                         }
                     }
                 }
@@ -555,62 +442,24 @@ fun SubtitleScreen(
 }
 
 @Composable
-private fun AudioSourceRow(
+private fun NeonQuickCard(
     label: String,
-    selected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.weight(1f),
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = when {
-                !enabled -> MiuixTheme.colorScheme.disabledOnSurface
-                selected -> Booth.Accent
-                else -> MiuixTheme.colorScheme.onSurface
-            },
-        )
-        if (selected) {
-            Text(text = "✓", color = Booth.Accent, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-@Composable
-private fun LanguageChip(
-    title: String,
     value: String,
+    accent: Color,
+    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(MiuixTheme.colorScheme.surface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .clip(RoundedCornerShape(18.dp))
+            .background(Booth.BgCard)
+            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Text(
-            text = title,
-            fontSize = 11.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = value,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 15.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MiuixTheme.colorScheme.onSurface,
-        )
+        Text(label, fontSize = 11.sp, color = accent, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Booth.TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
