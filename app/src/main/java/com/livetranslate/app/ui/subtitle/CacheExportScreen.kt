@@ -106,14 +106,14 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
             it.sourceMediaName.contains(search, true)
     }
     LaunchedEffect(selected?.id) {
-        sourceNameInput = selected?.sourceMediaName?.ifBlank { selected.title }.orEmpty()
+        sourceNameInput = selected?.let { it.sourceMediaName.ifBlank { it.title } }.orEmpty()
     }
     LaunchedEffect(selected?.targetLanguageCode) {
         customPrefix = selected?.targetLanguageCode?.let {
             context.getSharedPreferences("export_prefixes", 0).getString(it, "").orEmpty()
         }.orEmpty()
     }
-    val baseName = sourceNameInput.ifBlank { selected?.sourceMediaName?.ifBlank { selected.title }.orEmpty() }
+    val baseName = sourceNameInput.ifBlank { selected?.let { it.sourceMediaName.ifBlank { it.title } }.orEmpty() }
     val targetPreview = selected?.let {
         ExportFileNaming.fileName(baseName, it.targetLanguageCode, prefixesEnabled = prefixesEnabled, customPrefixes = mapOf(it.targetLanguageCode to customPrefix))
     }.orEmpty()
@@ -255,7 +255,7 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
                     }
                     scope.launch {
                         status = "กำลังส่งออก…"
-                        val result = withContext(Dispatchers.IO) {
+                        val result = runCatching { withContext(Dispatchers.IO) {
                             val outputs = mutableListOf<Pair<String, String>>()
                             if (includeTranslation) {
                                 outputs += ExportFileNaming.fileName(
@@ -300,8 +300,8 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
                             }
                             "บันทึก ${saved.size} ไฟล์" +
                                 if (skipped.isNotEmpty()) " · ข้าม ${skipped.size} ไฟล์ที่ชื่อซ้ำ" else ""
-                        }
-                        status = result
+                        } }
+                        status = result.getOrElse { "ส่งออกไม่สำเร็จ: ${it.message.orEmpty()}" }
                     }
                 },
                 enabled = includeOriginal || includeTranslation,
