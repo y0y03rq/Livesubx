@@ -759,7 +759,7 @@ class SubtitleSessionService : Service() {
                 apiKey = app.apiKeyStore.getCustomApiKey(), model = currentSettings.customAsrModel,
                 systemMemory = currentSettings.asrSystemMemory, systemPrompt = currentSettings.asrSystemPrompt,
             )
-            "GROQ" -> groqTranslationClient.transcribePcm(
+            "GROQ", "SENSEVOICE" -> groqTranslationClient.transcribePcm(
                 pcm16kMono = pcm, apiKey = app.apiKeyStore.getGroqApiKey(),
                 speechModel = app.apiKeyStore.getGroqSpeechModel(),
                 prompt = listOf(currentSettings.asrSystemMemory, currentSettings.asrSystemPrompt)

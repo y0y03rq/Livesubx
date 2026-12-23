@@ -43,7 +43,7 @@ object BuiltInModels {
         ),
         AiModelConfig(
             id = "builtin_asr_sensevoice",
-            displayName = "SenseVoice (Offline)",
+            displayName = "SenseVoice (Cloud)",
             role = ModelRole.ASR,
             engineType = ModelEngineType.SENSEVOICE_LOCAL,
             modelId = "sensevoice-small-int8",
