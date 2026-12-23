@@ -400,6 +400,72 @@ fun SettingsScreen(
                             Text("เพิ่ม Custom Provider ใหม่", color = NeonViolet, fontWeight = FontWeight.Bold)
                         }
                     }
+
+                    NeonSectionCard(
+                        title = "⚡ ทดสอบแปลสด (Primary + Fallback)",
+                        subtitle = "ยิงแปลประโยคจริงผ่าน Groq Qwen 3.8 (สลับ Fallback อัตโนมัติถ้าติด Limit)"
+                    ) {
+                        var sampleText by remember { mutableStateOf("すごい！この翻訳アプリは本当に速いですね。") }
+                        var liveResult by remember { mutableStateOf("") }
+                        var liveMeta by remember { mutableStateOf("") }
+                        var isRunningLive by remember { mutableStateOf(false) }
+
+                        OutlinedTextField(
+                            value = sampleText,
+                            onValueChange = { sampleText = it },
+                            minLines = 2,
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                isRunningLive = true
+                                liveResult = ""
+                                liveMeta = "กำลังยิงแปล..."
+                                scope.launch {
+                                    runCatching {
+                                        NeonLivePipelineClient.translateWithFallback(context, sampleText)
+                                    }.onSuccess { res ->
+                                        liveResult = res.translatedText
+                                        liveMeta = "✅ \${res.providerName} • \${res.latencyMs} ms" +
+                                            if (res.didFallback) " (สลับ Fallback อัตโนมัติ)" else ""
+                                    }.onFailure { err ->
+                                        liveResult = ""
+                                        liveMeta = "❌ \${err.message ?: "แปลไม่สำเร็จ"}"
+                                    }
+                                    isRunningLive = false
+                                }
+                            },
+                            enabled = !isRunningLive,
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonEmerald, contentColor = Color(0xFF041016)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (isRunningLive) "กำลังแปล..." else "🚀 ยิงทดสอบแปลเป็นภาษาไทย", fontWeight = FontWeight.Bold)
+                        }
+                        if (liveMeta.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(liveMeta, color = if (liveMeta.startsWith("✅")) NeonEmerald else NeonCrimson, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        if (liveResult.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = BgInput,
+                                border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = liveResult,
+                                    color = TxtMain,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // ---------------- TAB 2: ภาษา + Prompt & System Memory ----------------

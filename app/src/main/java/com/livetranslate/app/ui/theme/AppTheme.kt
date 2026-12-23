@@ -14,8 +14,8 @@ import top.yukonga.miuix.kmp.theme.lightColorScheme
  * Matches HyperOS/MIUI settings: gray page + white rounded groups.
  */
 object Booth {
-    val Accent = Color(0xFF3482FF) // MIUIX primary default
-    val AccentSoft = Color(0xFFEAF2FF)
+    val Accent = Color(0xFF00F0FF) // MIUIX primary default
+    val AccentSoft = Color(0xFF00F0FF)
     val Success = Color(0xFF0F9F6E)
     val Danger = Color(0xFFE94634)
     val Warning = Color(0xFFD97706)

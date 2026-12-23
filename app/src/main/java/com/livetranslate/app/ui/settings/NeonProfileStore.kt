@@ -95,6 +95,7 @@ object NeonProfileStore {
     fun save(context: Context, state: NeonConfigState) {
         val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         sp.edit().putString(KEY_JSON, toJson(state, includeKeys = true)).apply()
+        NeonLegacyBridge.sync(context, state)
     }
 
     fun toJson(state: NeonConfigState, includeKeys: Boolean): String {
