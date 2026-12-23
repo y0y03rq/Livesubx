@@ -92,6 +92,8 @@ class SubtitleSessionService : Service() {
     private var reconnectAttempts = 0
     private val recognitionHandler = Handler(Looper.getMainLooper())
     private val translationMutex = Mutex()
+    private val cachePersistenceMutex = Mutex()
+    private var cachedSession: com.livetranslate.app.util.CachedSession? = null
     private val flashTranslationClient = GeminiFlashTranslationClient()
     private val groqTranslationClient = GroqTranslationClient()
     private val customAiClient = CustomAiClient()
@@ -200,6 +202,7 @@ class SubtitleSessionService : Service() {
         SessionBus.setStatus(SessionBus.Status.Starting, AppStrings.get(R.string.status_starting))
         diag("session", "startSession audioSource=$audioSourceMode resultCode=$resultCode")
         SessionBus.clearExport()
+        cachedSession = null
         com.livetranslate.app.util.SessionHistoryCache.clear()
         com.livetranslate.app.util.SrtExporter.startSession()
         com.livetranslate.app.util.SessionUsageTracker.reset()
@@ -239,6 +242,14 @@ class SubtitleSessionService : Service() {
         data: Intent?,
     ) {
         currentSettings = app.settingsRepository.settings.first()
+        if (currentSettings.cacheSessionSubtitles) {
+            cachedSession = com.livetranslate.app.util.SessionLibraryRepository.create(
+                title = "Live session",
+                sourceLanguageCode = "auto",
+                targetLanguageCode = currentSettings.targetLanguageCode,
+            )
+            persistSessionCache(complete = false)
+        }
         val selectedGroqChatModel = if (currentSettings.translationProvider == TranslationProvider.GROQ) app.apiKeyStore.getGroqChatModel() else ""
         val needsGeminiTextKey = currentSettings.translationProvider == TranslationProvider.GROQ &&
             selectedGroqChatModel == GroqTranslationClient.HYBRID_GEMINI_MODEL
@@ -706,6 +717,9 @@ class SubtitleSessionService : Service() {
                                 )
                                 appendTranscript(accumulatedOutput, subtitle)
                                 appendFull(fullOutput, subtitle)
+                                if (com.livetranslate.app.util.SrtExporter.cueCount() % 5 == 0) {
+                                    persistSessionCache(complete = false)
+                                }
                                 publishCaptionUpdate(inputChanged = false, outputChanged = true)
                             }
                         } catch (e: CancellationException) {
@@ -1558,6 +1572,34 @@ class SubtitleSessionService : Service() {
         }
     }
 
+
+    /**
+     * Snapshot the live transcript into a per-session record. Periodic saves are serialized
+     * on IO; the final save waits for the same queue so an older snapshot cannot win a race.
+     */
+    private fun persistSessionCache(complete: Boolean, waitForWrite: Boolean = false) {
+        if (!currentSettings.cacheSessionSubtitles) return
+        val current = cachedSession ?: return
+        val snapshot = current.copy(
+            cues = com.livetranslate.app.util.SrtExporter.snapshot(),
+            fullSource = fullInput.toString(),
+            fullTranslation = fullOutput.toString(),
+            complete = complete,
+        )
+        val write: suspend () -> Unit = {
+            cachePersistenceMutex.withLock {
+                runCatching {
+                    com.livetranslate.app.util.SessionLibraryRepository.save(applicationContext, snapshot)
+                }.onFailure { Log.e(TAG, "session cache save failed", it) }
+            }
+        }
+        if (waitForWrite) {
+            kotlinx.coroutines.runBlocking(Dispatchers.IO) { write() }
+        } else {
+            ioScope.launch { write() }
+        }
+    }
+
     private fun stopEverything(message: String, error: Boolean = false) {
         diag("session", "stopEverything message=$message error=$error")
         synchronized(sessionLock) {
@@ -1573,6 +1615,7 @@ class SubtitleSessionService : Service() {
         reconnectAttempts = 0
         flushPreview()
         if (currentSettings.cacheSessionSubtitles) {
+            persistSessionCache(complete = true, waitForWrite = true)
             com.livetranslate.app.util.SrtExporter.persist(applicationContext)
             com.livetranslate.app.util.SessionHistoryCache.flushToDisk(applicationContext)
         }
