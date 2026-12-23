@@ -12,7 +12,7 @@ import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 class SessionLibraryRepositoryTest {
-    private fun context() = RuntimeEnvironment.getApplication<android.app.Application>()
+    private fun context() = RuntimeEnvironment.getApplication()
     private fun clean() {
         File(context().filesDir, "session_library").deleteRecursively()
         File(context().filesDir, "history_cache").deleteRecursively()

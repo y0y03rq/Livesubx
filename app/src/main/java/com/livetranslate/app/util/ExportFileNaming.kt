@@ -23,7 +23,8 @@ object ExportFileNaming {
     fun prefixFor(languageCode: String, customPrefixes: Map<String, String> = emptyMap()): String? {
         val key = languageCode.trim()
         val configured = customPrefixes[key] ?: customPrefixes[key.lowercase(Locale.ROOT)]
-        val value = configured ?: defaultPrefixes[key] ?: defaultPrefixes[key.lowercase(Locale.ROOT)]
+        val value = configured?.takeIf { it.isNotBlank() }
+            ?: defaultPrefixes[key] ?: defaultPrefixes[key.lowercase(Locale.ROOT)]
             ?: key.take(2).takeIf { it.matches(Regex("[A-Za-z]{2}")) }
         return value?.uppercase(Locale.ROOT)?.replace(Regex("[^A-Z0-9_-]"), "")?.takeIf { it.isNotBlank() }
     }
