@@ -66,6 +66,12 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
     var sourceNameInput by remember { mutableStateOf("") }
     var customPrefix by remember { mutableStateOf("") }
     var activityExpanded by remember { mutableStateOf(false) }
+    fun reload() {
+        scope.launch {
+            sessions = withContext(Dispatchers.IO) { SessionLibraryRepository.list(context) }
+            if (selectedId == null || sessions.none { it.id == selectedId }) selectedId = sessions.firstOrNull()?.id
+        }
+    }
     val exportFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching {
@@ -92,12 +98,6 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    fun reload() {
-        scope.launch {
-            sessions = withContext(Dispatchers.IO) { SessionLibraryRepository.list(context) }
-            if (selectedId == null || sessions.none { it.id == selectedId }) selectedId = sessions.firstOrNull()?.id
-        }
-    }
     LaunchedEffect(Unit) { reload() }
 
     val selected = sessions.firstOrNull { it.id == selectedId }

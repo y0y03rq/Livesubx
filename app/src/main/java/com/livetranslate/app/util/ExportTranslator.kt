@@ -117,7 +117,7 @@ object ExportTranslator {
             names
         } else {
             @Suppress("DEPRECATION")
-            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 .listFiles().orEmpty().map { it.name }.toSet()
         }
     }.getOrDefault(emptySet())
