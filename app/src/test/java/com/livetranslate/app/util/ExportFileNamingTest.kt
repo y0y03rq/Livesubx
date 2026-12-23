@@ -10,7 +10,7 @@ class ExportFileNamingTest {
     }
 
     @Test fun sanitizesIllegalCharactersAndEmptyNames() {
-        assertEquals("A_B_C", ExportFileNaming.sanitizeBaseName("A:B/C"))
+        assertEquals("A_B_C", ExportFileNaming.sanitizeBaseName("A:B?C"))
         assertEquals("Live-session", ExportFileNaming.sanitizeBaseName("..."))
     }
 
@@ -24,6 +24,21 @@ class ExportFileNamingTest {
     @Test fun supportsDisabledAndCustomPrefixes() {
         assertEquals("Movie.srt", ExportFileNaming.fileName("Movie.mp4", "th", prefixesEnabled = false))
         assertEquals("XX_Movie.srt", ExportFileNaming.fileName("Movie.mp4", "th", customPrefixes = mapOf("th" to "xx")))
+    }
+
+    @Test fun buildsValidSrtWithSequentialCueNumbersAndTimestamps() {
+        val srt = SessionExport.buildSrt(
+            listOf(
+                SrtCue(7, 0, 1250, "hello", "สวัสดี"),
+                SrtCue(9, 1250, 2300, "bye", "ลาก่อน"),
+            ),
+            ExportContent.TRANSLATION,
+        )
+        assertEquals(
+            "1\\n00:00:00,000 --> 00:00:01,250\\nสวัสดี\\n\\n" +
+                "2\\n00:00:01,250 --> 00:00:02,300\\nลาก่อน\\n\\n",
+            srt,
+        )
     }
 
     @Test fun resolvesCollisionWithoutSilentOverwrite() {

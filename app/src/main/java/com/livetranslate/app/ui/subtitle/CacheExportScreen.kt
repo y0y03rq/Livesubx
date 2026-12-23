@@ -64,6 +64,7 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
     var exportTreeUri by remember { mutableStateOf(context.getSharedPreferences("export_storage", 0).getString("tree_uri", null)?.let(Uri::parse)) }
     var exportFolderLabel by remember { mutableStateOf(exportTreeUri?.let { androidx.documentfile.provider.DocumentFile.fromTreeUri(context, it)?.name } ?: "Downloads") }
     var sourceNameInput by remember { mutableStateOf("") }
+    var customPrefix by remember { mutableStateOf("") }
     var activityExpanded by remember { mutableStateOf(false) }
     val exportFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -107,9 +108,14 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
     LaunchedEffect(selected?.id) {
         sourceNameInput = selected?.sourceMediaName?.ifBlank { selected.title }.orEmpty()
     }
+    LaunchedEffect(selected?.targetLanguageCode) {
+        customPrefix = selected?.targetLanguageCode?.let {
+            context.getSharedPreferences("export_prefixes", 0).getString(it, "").orEmpty()
+        }.orEmpty()
+    }
     val baseName = sourceNameInput.ifBlank { selected?.sourceMediaName?.ifBlank { selected.title }.orEmpty() }
     val targetPreview = selected?.let {
-        ExportFileNaming.fileName(baseName, it.targetLanguageCode, prefixesEnabled = prefixesEnabled)
+        ExportFileNaming.fileName(baseName, it.targetLanguageCode, prefixesEnabled = prefixesEnabled, customPrefixes = mapOf(it.targetLanguageCode to customPrefix))
     }.orEmpty()
     val sourcePreview = selected?.let {
         val base = ExportFileNaming.sanitizeBaseName(baseName)
@@ -218,6 +224,18 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
                 Checkbox(checked = prefixesEnabled, onCheckedChange = { prefixesEnabled = it })
                 Text("ใช้ Language Prefix")
             }
+            OutlinedTextField(
+                value = customPrefix,
+                onValueChange = {
+                    customPrefix = it
+                    selected.targetLanguageCode.let { code ->
+                        context.getSharedPreferences("export_prefixes", 0).edit().putString(code, it).apply()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { androidx.compose.material3.Text("Prefix สำหรับ ${selected.targetLanguageCode}") },
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(onClick = { collisionPolicy = CollisionPolicy.APPEND_NUMBER }) {
                     androidx.compose.material3.Text(if (collisionPolicy == CollisionPolicy.APPEND_NUMBER) "✓ ต่อเลข" else "ต่อเลข")
@@ -242,6 +260,7 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
                             if (includeTranslation) {
                                 outputs += ExportFileNaming.fileName(
                                     baseName, selected.targetLanguageCode, prefixesEnabled = prefixesEnabled,
+                                    customPrefixes = mapOf(selected.targetLanguageCode to customPrefix),
                                 ) to SessionExport.buildSrt(selected.cues, ExportContent.TRANSLATION)
                             }
                             if (includeOriginal) {

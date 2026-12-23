@@ -203,6 +203,7 @@ class SubtitleSessionService : Service() {
         diag("session", "startSession audioSource=$audioSourceMode resultCode=$resultCode")
         SessionBus.clearExport()
         cachedSession = null
+        com.livetranslate.app.util.SessionLibraryRepository.setActiveSessionId(applicationContext, null)
         com.livetranslate.app.util.SessionHistoryCache.clear()
         com.livetranslate.app.util.SrtExporter.startSession()
         com.livetranslate.app.util.SessionUsageTracker.reset()
