@@ -84,19 +84,35 @@ object ExportTranslator {
         val directory = DocumentFile.fromTreeUri(context, treeUri) ?: error("Selected folder is unavailable")
         require(directory.canWrite()) { "Selected folder is read-only" }
         val previous = directory.findFile(fileName)
-        if (previous != null) {
-            if (!replaceExisting) error("File already exists: $fileName")
-            if (!previous.delete()) error("Could not replace existing file: $fileName")
-        }
-        val created = directory.createFile(mimeType, fileName) ?: error("Could not create export file")
+        if (previous != null && !replaceExisting) error("File already exists: $fileName")
+        val suffix = java.util.UUID.randomUUID().toString()
+        val created = directory.createFile(mimeType, "$fileName.tmp-$suffix")
+            ?: error("Could not create temporary export file")
+        var backup: DocumentFile? = null
         try {
             context.contentResolver.openOutputStream(created.uri, "wt")?.use { stream ->
                 stream.write(content.toByteArray(Charsets.UTF_8))
                 stream.flush()
             } ?: error("Could not write export file")
-        } catch (t: Throwable) {
+
+            if (previous != null) {
+                val backupName = "$fileName.bak-$suffix"
+                if (!previous.renameTo(backupName)) error("Could not preserve existing export file")
+                backup = directory.findFile(backupName)
+                    ?: error("Existing export backup disappeared")
+            }
+            if (!created.renameTo(fileName)) error("Could not finalize export file")
+            backup?.delete()
+        } catch (failure: Throwable) {
+            backup?.let { old ->
+                runCatching {
+                    directory.findFile(fileName)?.delete()
+                    old.renameTo(fileName)
+                }
+            }
+            throw failure
+        } finally {
             created.delete()
-            throw t
         }
         "${directory.name ?: "Selected folder"}/$fileName"
     }

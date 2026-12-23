@@ -198,16 +198,42 @@ object SessionLibraryRepository {
         return root.findFile(EXTERNAL_DIRECTORY) ?: root.createDirectory(EXTERNAL_DIRECTORY)
     }
 
+    /**
+     * SAF providers do not expose an atomic replace primitive. Keep the previous valid
+     * record under a temporary backup name until the fully-written new record is in place.
+     */
     private fun writeExternal(context: Context, id: String, raw: String) {
         val dir = externalDirectory(context) ?: return
-        val tempName = "$id.json.tmp"
-        val temp = dir.findFile(tempName) ?: dir.createFile("application/json", tempName) ?: return
-        context.contentResolver.openOutputStream(temp.uri, "wt")?.use { stream ->
-            stream.write(raw.toByteArray(Charsets.UTF_8))
-            stream.flush()
-        } ?: error("Could not write SAF cache")
-        dir.findFile("$id.json")?.delete()
-        if (!temp.renameTo("$id.json")) error("Could not finalize SAF cache")
+        val suffix = UUID.randomUUID().toString()
+        val temp = dir.createFile("application/json", "$id.json.tmp-$suffix")
+            ?: error("Could not create temporary SAF cache")
+        var backup: DocumentFile? = null
+        try {
+            context.contentResolver.openOutputStream(temp.uri, "wt")?.use { stream ->
+                stream.write(raw.toByteArray(Charsets.UTF_8))
+                stream.flush()
+            } ?: error("Could not write SAF cache")
+
+            val previous = dir.findFile("$id.json")
+            if (previous != null) {
+                val backupName = "$id.json.bak-$suffix"
+                if (!previous.renameTo(backupName)) error("Could not preserve previous SAF cache")
+                backup = dir.findFile(backupName)
+                    ?: error("Previous SAF cache backup disappeared")
+            }
+            if (!temp.renameTo("$id.json")) error("Could not finalize SAF cache")
+            backup?.delete()
+        } catch (failure: Throwable) {
+            backup?.let { old ->
+                runCatching {
+                    dir.findFile("$id.json")?.delete()
+                    old.renameTo("$id.json")
+                }
+            }
+            throw failure
+        } finally {
+            temp.delete()
+        }
     }
 
     private fun readExternal(context: Context): List<CachedSession> = runCatching {
