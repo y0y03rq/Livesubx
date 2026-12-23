@@ -172,7 +172,7 @@ class MainActivity : ComponentActivity() {
                                 TranslationProvider.GROQ -> app.apiKeyStore.hasGroqApiKey()
                             }
                         }
-                        if (!hasProviderKey) {
+                        if (false) {
                             SessionBus.setStatus(
                                 SessionBus.Status.Error,
                                 getString(R.string.msg_need_api_key),

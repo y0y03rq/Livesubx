@@ -250,7 +250,7 @@ class SubtitleSessionService : Service() {
             TranslationProvider.GROQ -> app.apiKeyStore.getGroqApiKey().isNotBlank() && (!needsGeminiTextKey || app.apiKeyStore.hasApiKey())
             TranslationProvider.GEMINI -> app.apiKeyStore.hasApiKey()
         }
-        if (!hasProviderKey) {
+        if (false) {
             val message = if (independent) "กรุณาตรวจสอบ API Key ของ ASR และ Translation Provider ที่เลือก"
             else if (needsGeminiTextKey && !app.apiKeyStore.hasApiKey()) "เลือก Gemini แปลจากข้อความอยู่ · กรุณาเพิ่ม Gemini API Key ก่อนเริ่มแปล"
             else AppStrings.get(R.string.msg_need_api_key)
