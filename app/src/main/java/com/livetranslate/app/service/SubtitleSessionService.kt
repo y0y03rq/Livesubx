@@ -248,6 +248,9 @@ class SubtitleSessionService : Service() {
                 sourceLanguageCode = "auto",
                 targetLanguageCode = currentSettings.targetLanguageCode,
             )
+            com.livetranslate.app.util.SessionLibraryRepository.setActiveSessionId(
+                applicationContext, cachedSession?.id,
+            )
             persistSessionCache(complete = false)
         }
         val selectedGroqChatModel = if (currentSettings.translationProvider == TranslationProvider.GROQ) app.apiKeyStore.getGroqChatModel() else ""

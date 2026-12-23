@@ -67,6 +67,7 @@ fun SubtitleScreen(
     onRestart: () -> Unit,
     cacheInfo: SrtExporter.CacheInfo? = null,
     onExportSession: (ExportContent, ExportFormat, Boolean) -> Unit = { _, _, _ -> },
+    onManualSave: () -> Unit = {},
     canDrawOverlays: Boolean,
     onSelectAsr: (com.livetranslate.app.data.AiModelConfig) -> Unit = {},
     onSelectTranslator: (com.livetranslate.app.data.AiModelConfig) -> Unit = {},
@@ -403,6 +404,21 @@ fun SubtitleScreen(
             }
         }
 
+        if (session.canExport && !running) {
+            SectionCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("บันทึก Session เข้า Cache", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text("เก็บรอบนี้ไว้ในคลัง Session", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    }
+                    Button(onClick = onManualSave) { Text("บันทึก") }
+                }
+            }
+        }
         if ((session.canExport || cacheInfo != null) && !running) {
             ExportPanel(
                 fromCache = !session.canExport,

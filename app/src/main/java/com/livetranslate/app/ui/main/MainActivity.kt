@@ -307,6 +307,7 @@ class MainActivity : ComponentActivity() {
                                 onExportSession = { c, f, clip ->
                                     subtitleVm.exportSession(c, f, fromCache = !session.canExport, toClipboard = clip)
                                 },
+                                onManualSave = { subtitleVm.saveCurrentSessionManually() },
                                 canDrawOverlays = PermissionUtils.canDrawOverlays(this@MainActivity),
                                 onSelectAsr = { m -> scope.launch { subtitleVm.selectAsrModel(m) } },
                                 onSelectTranslator = { m -> scope.launch { subtitleVm.selectTranslatorModel(m) } },

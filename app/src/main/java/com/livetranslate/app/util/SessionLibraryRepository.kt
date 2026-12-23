@@ -144,6 +144,40 @@ object SessionLibraryRepository {
     }
 
 
+    fun setActiveSessionId(context: Context, id: String?) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("active_session_id", id)
+            .apply()
+    }
+
+    fun saveActiveSnapshot(
+        context: Context,
+        cues: List<SrtCue>,
+        fullSource: String,
+        fullTranslation: String,
+        targetLanguageCode: String,
+    ): CachedSession {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val activeId = prefs.getString("active_session_id", null)
+        val existing = activeId?.let { get(context, it) }
+        val base = existing ?: create(
+            title = "Manual session",
+            targetLanguageCode = targetLanguageCode,
+        )
+        val saved = save(
+            context,
+            base.copy(
+                cues = cues,
+                fullSource = fullSource,
+                fullTranslation = fullTranslation,
+                targetLanguageCode = targetLanguageCode,
+                complete = false,
+            ),
+        )
+        setActiveSessionId(context, saved.id)
+        return saved
+    }
+
     fun setStorageTreeUri(context: Context, uri: Uri?) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(TREE_URI, uri?.toString())

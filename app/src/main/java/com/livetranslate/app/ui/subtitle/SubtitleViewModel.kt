@@ -162,6 +162,27 @@ class SubtitleViewModel(
             )
         }
     }
+    fun saveCurrentSessionManually() {
+        val app = getApplication<Application>()
+        val state = SessionBus.state.value
+        val target = settings.value.targetLanguageCode
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                com.livetranslate.app.util.SessionLibraryRepository.saveActiveSnapshot(
+                    app,
+                    SrtExporter.snapshot(),
+                    state.lastInputFull,
+                    state.lastOutputFull,
+                    target,
+                )
+            }.onSuccess {
+                _exportMessage.value = app.getString(R.string.subtitle_export_ok, it.title)
+            }.onFailure {
+                _exportMessage.value = app.getString(R.string.subtitle_export_fail, it.message.orEmpty())
+            }
+        }
+    }
+
     fun clearExportMessage() {
         _exportMessage.value = null
     }
