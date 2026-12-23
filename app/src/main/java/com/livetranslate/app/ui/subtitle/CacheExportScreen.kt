@@ -154,6 +154,15 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                scope.launch {
+                    status = "กำลังตรวจและซ่อม Cache…"
+                    val result = withContext(Dispatchers.IO) { SessionLibraryRepository.repair(context) }
+                    status = "ซ่อม Cache เสร็จ: กู้คืน ${result.restored} · แยกไฟล์เสีย ${result.quarantined} · ลบไฟล์ชั่วคราว ${result.removedTemporary}" +
+                        if (result.migratedLegacy) " · กู้ Legacy Cache แล้ว" else ""
+                    reload()
+                }
+            }) { Text("ซ่อม Cache") }
             Button(onClick = { reload() }) { Text("รีเฟรช") }
             Button(onClick = { confirmClear = true }, enabled = sessions.isNotEmpty()) { Text("ล้าง Cache ทั้งหมด") }
         }

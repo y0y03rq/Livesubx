@@ -60,6 +60,43 @@ class SessionLibraryRepositoryTest {
         assertTrue(File(context().filesDir, "history_cache/last_session_cues.json").exists())
     }
 
+    @Test fun repairRestoresNewestValidBackupWhenCanonicalIsCorrupt() {
+        clean()
+        val session = SessionLibraryRepository.create("Backup recovery")
+            .copy(cues = listOf(SrtCue(1, 0, 1000, "source", "translation")))
+        SessionLibraryRepository.save(context(), session)
+        val library = File(context().filesDir, "session_library")
+        val canonical = File(library, "${session.id}.json")
+        val backup = File(library, "${session.id}.json.bak-test")
+        canonical.copyTo(backup)
+        canonical.writeText("{broken")
+
+        val report = SessionLibraryRepository.repair(context())
+
+        assertEquals(1, report.restored)
+        assertEquals("translation", SessionLibraryRepository.get(context(), session.id)?.cues?.single()?.translatedText)
+        assertFalse(backup.exists())
+        assertTrue(library.listFiles().orEmpty().any { it.name.contains(".corrupt-") })
+    }
+
+    @Test fun repairRestoresValidInterruptedTempWhenCanonicalIsMissing() {
+        clean()
+        val session = SessionLibraryRepository.create("Temp recovery")
+            .copy(cues = listOf(SrtCue(1, 0, 1000, "source", "restored")))
+        SessionLibraryRepository.save(context(), session)
+        val library = File(context().filesDir, "session_library")
+        val canonical = File(library, "${session.id}.json")
+        val temp = File(library, "${session.id}.json.tmp")
+        canonical.copyTo(temp)
+        canonical.delete()
+
+        val report = SessionLibraryRepository.repair(context())
+
+        assertEquals(1, report.restored)
+        assertEquals("restored", SessionLibraryRepository.get(context(), session.id)?.cues?.single()?.translatedText)
+        assertFalse(temp.exists())
+    }
+
     @Test fun migratesLegacyCacheWithoutRemovingIt() {
         clean()
         SrtExporter.startSession()

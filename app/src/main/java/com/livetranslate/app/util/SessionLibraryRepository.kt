@@ -27,6 +27,13 @@ data class CachedSession(
     val cueCount: Int get() = cues.size
 }
 
+data class CacheRepairReport(
+    val restored: Int,
+    val quarantined: Int,
+    val removedTemporary: Int,
+    val migratedLegacy: Boolean,
+)
+
 object SessionLibraryRepository {
     private const val VERSION = 1
     private const val DIRECTORY = "session_library"
@@ -83,7 +90,7 @@ object SessionLibraryRepository {
     }
 
     fun list(context: Context): List<CachedSession> {
-        migrateLegacy(context)
+        repair(context)
         val local = readLocalSessions(context)
         val external = readExternal(context)
         return (local + external).groupBy { it.id }.map { (_, copies) ->
@@ -99,20 +106,99 @@ object SessionLibraryRepository {
         directory(context).listFiles().orEmpty()
             .filter { it.isFile && it.extension == "json" }
             .mapNotNull { file ->
-                runCatching { decode(file.readText()) }.getOrNull() ?: run {
-                    val quarantined = File(
-                        file.parentFile,
-                        "${file.name}.corrupt-${System.currentTimeMillis()}-${UUID.randomUUID()}",
-                    )
-                    file.renameTo(quarantined)
+                runCatching { decode(file.readText()) }.getOrNull()?.takeIf {
+                    it.id == file.nameWithoutExtension
+                } ?: run {
+                    quarantine(file)
                     null
                 }
             }
 
+    /**
+     * Repairs interrupted internal writes. A valid canonical file always wins;
+     * otherwise the newest valid backup or temp snapshot is promoted atomically.
+     * Invalid files are quarantined, never silently deleted.
+     */
+    @Synchronized
+    fun repair(context: Context): CacheRepairReport {
+        val dir = directory(context)
+        var restored = 0
+        var quarantined = 0
+        var removedTemporary = 0
+        val files = dir.listFiles().orEmpty().filter { it.isFile }
+        val validIds = mutableSetOf<String>()
+
+        files.filter { it.extension == "json" }.forEach { file ->
+            val session = runCatching { decode(file.readText()) }.getOrNull()
+            if (session != null && session.id == file.nameWithoutExtension) {
+                validIds += session.id
+            } else {
+                if (quarantine(file)) quarantined++
+            }
+        }
+
+        val recoveryFiles = dir.listFiles().orEmpty().filter { file ->
+            file.isFile && (
+                file.name.matches(Regex("[A-Za-z0-9_-]{1,80}\\.json\\.bak-.+")) ||
+                    file.name.matches(Regex("[A-Za-z0-9_-]{1,80}\\.json\\.tmp"))
+                )
+        }
+        val candidates = recoveryFiles.mapNotNull { file ->
+            val id = file.name.substringBefore(".json")
+            val session = runCatching { decode(file.readText()) }.getOrNull()
+            if (session == null || session.id != id) {
+                if (quarantine(file)) quarantined++
+                null
+            } else {
+                Triple(id, session, file)
+            }
+        }.groupBy { it.first }
+
+        candidates.forEach { (id, copies) ->
+            if (id !in validIds) {
+                val best = copies.maxByOrNull { it.second.updatedAtMs }
+                if (best != null) {
+                    runCatching { writeInternal(context, best.second) }
+                        .onSuccess { validIds += id; restored++ }
+                }
+            }
+            if (id in validIds) {
+                copies.forEach { (_, _, file) ->
+                    if (file.exists() && file.delete()) removedTemporary++
+                }
+            }
+        }
+
+        val migrated = migrateLegacy(context)
+        return CacheRepairReport(restored, quarantined, removedTemporary, migrated)
+    }
+
+    private fun writeInternal(context: Context, session: CachedSession) {
+        val target = File(directory(context), "${session.id}.json")
+        val temp = File(directory(context), "${session.id}.json.tmp")
+        FileOutputStream(temp).use { stream ->
+            stream.write(encode(session).toByteArray(Charsets.UTF_8))
+            stream.fd.sync()
+        }
+        try {
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
+    private fun quarantine(file: File): Boolean {
+        if (!file.exists()) return false
+        val target = File(
+            file.parentFile,
+            "${file.name}.corrupt-${System.currentTimeMillis()}-${UUID.randomUUID()}",
+        )
+        return file.renameTo(target)
+    }
+
     fun get(context: Context, id: String): CachedSession? {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,80}")))
-        val file = File(directory(context), "$id.json")
-        val local = runCatching { if (file.isFile) decode(file.readText()) else null }.getOrNull()
+        val local = readLocalSessions(context).firstOrNull { it.id == id }
         return local ?: readExternal(context).firstOrNull { it.id == id }
     }
 
