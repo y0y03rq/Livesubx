@@ -38,7 +38,11 @@ class UserSettingsRepository(private val context: Context) {
         val independentAiPipelineEnabled = booleanPreferencesKey("independent_ai_pipeline_enabled")
         val asrProvider = stringPreferencesKey("asr_provider")
         val textTranslationProvider = stringPreferencesKey("text_translation_provider")
+        val asrBackupProvider = stringPreferencesKey("asr_backup_provider")
+        val textTranslationBackupProvider = stringPreferencesKey("text_translation_backup_provider")
         val customBaseUrl = stringPreferencesKey("custom_base_url")
+        val customAsrBaseUrl = stringPreferencesKey("custom_asr_base_url")
+        val customTranslationBaseUrl = stringPreferencesKey("custom_translation_base_url")
         val customAsrModel = stringPreferencesKey("custom_asr_model")
         val customTranslationModel = stringPreferencesKey("custom_translation_model")
         val customTranscriptionPath = stringPreferencesKey("custom_transcription_path")
@@ -51,6 +55,7 @@ class UserSettingsRepository(private val context: Context) {
         val selectedTranslatorModelId = stringPreferencesKey("selected_translator_model_id")
         val customModelsJson = stringPreferencesKey("custom_models_json")
         val overlayAutoHideMs = longPreferencesKey("overlay_auto_hide_ms")
+        val cacheSessionSubtitles = booleanPreferencesKey("cache_session_subtitles")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -80,7 +85,11 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.independentAiPipelineEnabled] = next.independentAiPipelineEnabled
             prefs[Keys.asrProvider] = next.asrProvider
             prefs[Keys.textTranslationProvider] = next.textTranslationProvider
+            prefs[Keys.asrBackupProvider] = next.asrBackupProvider
+            prefs[Keys.textTranslationBackupProvider] = next.textTranslationBackupProvider
             prefs[Keys.customBaseUrl] = next.customBaseUrl
+            prefs[Keys.customAsrBaseUrl] = next.customAsrBaseUrl
+            prefs[Keys.customTranslationBaseUrl] = next.customTranslationBaseUrl
             prefs[Keys.customAsrModel] = next.customAsrModel
             prefs[Keys.customTranslationModel] = next.customTranslationModel
             prefs[Keys.customTranscriptionPath] = next.customTranscriptionPath
@@ -93,6 +102,7 @@ class UserSettingsRepository(private val context: Context) {
             prefs[Keys.selectedTranslatorModelId] = next.selectedTranslatorModelId
             prefs[Keys.customModelsJson] = next.customModelsJson
             prefs[Keys.overlayAutoHideMs] = next.overlayAutoHideMs
+            prefs[Keys.cacheSessionSubtitles] = next.cacheSessionSubtitles
         }
     }
 
@@ -136,7 +146,11 @@ class UserSettingsRepository(private val context: Context) {
         independentAiPipelineEnabled = this[Keys.independentAiPipelineEnabled] ?: false,
         asrProvider = this[Keys.asrProvider] ?: UserSettings.Defaults.ASR_PROVIDER,
         textTranslationProvider = this[Keys.textTranslationProvider] ?: UserSettings.Defaults.TEXT_TRANSLATION_PROVIDER,
+        asrBackupProvider = this[Keys.asrBackupProvider] ?: UserSettings.Defaults.NO_BACKUP_PROVIDER,
+        textTranslationBackupProvider = this[Keys.textTranslationBackupProvider] ?: UserSettings.Defaults.NO_BACKUP_PROVIDER,
         customBaseUrl = this[Keys.customBaseUrl] ?: UserSettings.Defaults.CUSTOM_BASE_URL,
+        customAsrBaseUrl = this[Keys.customAsrBaseUrl] ?: (this[Keys.customBaseUrl] ?: UserSettings.Defaults.CUSTOM_BASE_URL),
+        customTranslationBaseUrl = this[Keys.customTranslationBaseUrl] ?: (this[Keys.customBaseUrl] ?: UserSettings.Defaults.CUSTOM_BASE_URL),
         customAsrModel = this[Keys.customAsrModel] ?: UserSettings.Defaults.CUSTOM_ASR_MODEL,
         customTranslationModel = this[Keys.customTranslationModel] ?: UserSettings.Defaults.CUSTOM_TRANSLATION_MODEL,
         customTranscriptionPath = this[Keys.customTranscriptionPath] ?: UserSettings.Defaults.CUSTOM_TRANSCRIPTION_PATH,
@@ -149,5 +163,6 @@ class UserSettingsRepository(private val context: Context) {
         selectedTranslatorModelId = this[Keys.selectedTranslatorModelId] ?: UserSettings.Defaults.SELECTED_TRANSLATOR_MODEL_ID,
         customModelsJson = this[Keys.customModelsJson] ?: "",
         overlayAutoHideMs = this[Keys.overlayAutoHideMs] ?: UserSettings.Defaults.OVERLAY_AUTO_HIDE_MS,
+        cacheSessionSubtitles = this[Keys.cacheSessionSubtitles] ?: true,
     )
 }

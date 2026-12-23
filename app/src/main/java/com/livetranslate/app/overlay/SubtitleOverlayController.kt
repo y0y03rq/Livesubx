@@ -84,6 +84,8 @@ class SubtitleOverlayController(
     private var closeButton: View? = null
     private var settingsButton: View? = null
     private var tuneButton: TextView? = null
+    private var autoHideToggle: Switch? = null
+    private var autoHideDelayLabel: TextView? = null
     private var voiceGroup: LinearLayout? = null
     private var settingsPanel: LinearLayout? = null
     private var fontSlider: SeekBar? = null
@@ -140,6 +142,9 @@ class SubtitleOverlayController(
 
     private val configCallbacks = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) {
+            // Save the bounds for the orientation we are leaving and restore the
+            // last bounds for the orientation we are entering before clamping.
+            syncOrientationBounds()
             clampAndApply(persist = true, reason = "config")
         }
 
@@ -155,6 +160,7 @@ class SubtitleOverlayController(
             return
         }
         settings = initial
+        lastOrientation = context.resources.configuration.orientation
 
         val (screenW, screenH, density) = screenMetrics()
         lastScreenW = screenW
@@ -213,6 +219,7 @@ class SubtitleOverlayController(
     fun updateSettings(value: UserSettings) {
         val bilingualChanged = value.bilingual != settings.bilingual
         val fontChanged = value.fontSizeSp != settings.fontSizeSp
+        val autoHideChanged = value.overlayAutoHideMs != settings.overlayAutoHideMs
         settings = value
         syncingPanelControls = true
         fontSlider?.progress = (value.fontSizeSp.toInt() - 12).coerceIn(0, 20)
@@ -220,6 +227,8 @@ class SubtitleOverlayController(
         volumeSlider?.progress = (value.translatedVolume * 100).toInt().coerceIn(0, 200)
         bilingualToggle?.isChecked = value.bilingual
         voiceToggle?.isChecked = value.playTranslatedAudio
+        autoHideToggle?.isChecked = value.overlayAutoHideMs > 0L
+        autoHideDelayLabel?.text = if (value.overlayAutoHideMs > 0L) "${value.overlayAutoHideMs / 1_000L} วินาที" else "ปิด"
         syncingPanelControls = false
         voiceGroup?.visibility = if (providerHasVoice()) View.VISIBLE else View.GONE
         applySettingsToViews()
@@ -230,6 +239,7 @@ class SubtitleOverlayController(
             lastOutputLineCount = 0
         }
         clampAndApply(persist = false, reason = "settings")
+        if (autoHideChanged) scheduleControlsHide()
         // After mode switch, re-apply text + scroll policy
         applyTranscriptsToViews()
     }
@@ -378,6 +388,8 @@ class SubtitleOverlayController(
         fontSlider = null
         backgroundSlider = null
         volumeSlider = null
+        autoHideToggle = null
+        autoHideDelayLabel = null
         bilingualToggle = null
         voiceToggle = null
         resizeHandle = null
@@ -539,18 +551,28 @@ class SubtitleOverlayController(
     }
 
     private fun screenMetrics(): Triple<Int, Int, Float> {
-        val density = context.resources.displayMetrics.density
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = windowManager.currentWindowMetrics.bounds
-            Triple(bounds.width(), bounds.height(), density)
-        } else {
-            @Suppress("DEPRECATION")
-            val display = windowManager.defaultDisplay
-            val real = android.util.DisplayMetrics()
-            @Suppress("DEPRECATION")
-            display.getRealMetrics(real)
-            Triple(real.widthPixels, real.heightPixels, density)
+        // Some devices keep reporting the portrait width after rotation, which limited
+        // dragging to about half of the landscape screen. Take the largest size from every
+        // source and assign long/short sides from the current orientation.
+        val res = context.resources
+        val density = res.displayMetrics.density
+        val real = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(real)
+        var longSide = max(real.widthPixels, real.heightPixels)
+        var shortSide = min(real.widthPixels, real.heightPixels)
+        val dm = res.displayMetrics
+        longSide = max(longSide, max(dm.widthPixels, dm.heightPixels))
+        shortSide = max(shortSide, min(dm.widthPixels, dm.heightPixels))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val b = windowManager.maximumWindowMetrics.bounds
+                longSide = max(longSide, max(b.width(), b.height()))
+                shortSide = max(shortSide, min(b.width(), b.height()))
+            }
         }
+        val landscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        return if (landscape) Triple(longSide, shortSide, density) else Triple(shortSide, longSide, density)
     }
 
     private fun clampWidth(width: Int, screenW: Int): Int {
@@ -646,9 +668,9 @@ class SubtitleOverlayController(
         }
         container = column
 
-        // Top control strip: close + restart stay at the upper-left for quick access.
-        // The remaining drag zone keeps the window movable without covering the buttons.
-        val rowHeight = (48 * density).roundToInt()
+        // Compact top control strip. The drag zone occupies free space on the left;
+        // action buttons stay grouped at the upper-right with Close at the far edge.
+        val rowHeight = (40 * density).roundToInt()
         grabberRowHeightPx = rowHeight
         val grabberRow = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -673,13 +695,13 @@ class SubtitleOverlayController(
             tint: Int = Color.argb(46, 255, 255, 255),
             onClick: (TextView) -> Unit,
         ): TextView = TextView(context).apply {
-            val size = (40 * density).roundToInt()
+            val size = (36 * density).roundToInt()
             layoutParams = LinearLayout.LayoutParams(size, size).apply {
                 marginStart = (2 * density).roundToInt()
                 marginEnd = (2 * density).roundToInt()
             }
             text = label
-            textSize = sizeSp
+            textSize = min(sizeSp, 16f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -701,7 +723,7 @@ class SubtitleOverlayController(
             }
         }
 
-        // Both controls use the same 40dp touch target and matching icon size.
+        // Compact 32dp visual controls retain a comfortable clickable target.
         val dot = View(context).apply {
             val s = (10 * density).roundToInt()
             layoutParams = LinearLayout.LayoutParams(s, s).apply {
@@ -715,26 +737,6 @@ class SubtitleOverlayController(
         }
         statusDot = dot
         strip.addView(dot)
-
-        val close = roundButton(
-            "×", 16f, context.getString(R.string.overlay_close),
-            tint = Color.argb(150, 220, 60, 60),
-        ) { onCloseRequested() }
-        closeButton = close
-        strip.addView(close)
-
-        val restart = roundButton(
-            "↻", 16f,
-            "เริ่มการแปลใหม่ทันที (กดค้างเพื่อรีสตาร์ทแอป)",
-            tint = Color.argb(170, 42, 112, 230),
-        ) { onRestartRequested() }.apply {
-            setOnLongClickListener {
-                suppressNextToggle = true
-                onRestartAppRequested()
-                true
-            }
-        }
-        strip.addView(restart)
 
         // Drag zone fills the space between left-side controls and quick settings.
         val dragZone = FrameLayout(context).apply {
@@ -751,23 +753,7 @@ class SubtitleOverlayController(
         })
         strip.addView(dragZone)
 
-        // Quick controls remain inside the floating window: font size and background opacity.
-        val eyeBtn = roundButton("👁", 16f, "สลับความโปร่งใสพื้นหลัง (82% / 42% / 10%)") { cycleBackgroundOpacity() }
-        strip.addView(eyeBtn)
-
-        val tune = roundButton("Aa", 16f, "ตั้งค่าด่วน: ขนาดตัวอักษรและพื้นหลัง") {
-            toggleSettingsPanel(density)
-        }
-        tuneButton = tune
-        strip.addView(tune)
-
-        val bubbleBtn = roundButton(
-            "–", 16f,
-            "ย่อหน้าต่างเป็นปุ่มกลม (พักซับโดยไม่ปิดสิทธิ์จับเสียง)",
-            tint = Color.argb(64, 255, 255, 255),
-        ) { toggleMiniBubble() }
-        strip.addView(bubbleBtn)
-
+        // Control bar is kept minimal: lock, restart, close (close stays rightmost).
         val lockBtn = roundButton(
             "🔒", 16f,
             "ล็อกหน้าต่างแบบกดทะลุ (ปลดล็อกได้จากแถบแจ้งเตือน)",
@@ -775,9 +761,37 @@ class SubtitleOverlayController(
         ) { setTouchThroughLocked(true) }
         strip.addView(lockBtn)
 
-        val gear = roundButton("⚙", 16f, "เปิดการตั้งค่าแอป") { onSettingsRequested() }
-        settingsButton = gear
+        val restart = roundButton(
+            "↻", 16f,
+            "เริ่มการแปลใหม่ทันที (กดค้างเพื่อรีสตาร์ทแอป)",
+            tint = Color.argb(170, 42, 112, 230),
+        ) { onRestartRequested() }.apply {
+            setOnLongClickListener {
+                suppressNextToggle = true
+                onRestartAppRequested()
+                true
+            }
+        }
+        strip.addView(restart)
+
+        val gear = roundButton(
+            "⚙", 15f,
+            "เปิดหรือปิดตั้งค่าด่วนของหน้าต่างลอย",
+            tint = Color.argb(72, 52, 130, 255),
+        ) {
+            toggleSettingsPanel(density)
+            updateTuneButtonState()
+        }.apply {
+            tuneButton = this
+        }
         strip.addView(gear)
+
+        val close = roundButton(
+            "×", 16f, context.getString(R.string.overlay_close),
+            tint = Color.argb(150, 220, 60, 60),
+        ) { onCloseRequested() }
+        closeButton = close
+        strip.addView(close)
 
         grabberRow.addView(strip)
 
@@ -1031,6 +1045,74 @@ class SubtitleOverlayController(
         ) { current, progress ->
             current.copy(backgroundAlpha = progress / 100f)
         }
+
+        autoHideToggle = Switch(context).apply {
+            text = "ซ่อนแถบควบคุมอัตโนมัติ"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            isChecked = settings.overlayAutoHideMs > 0L
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                thumbTintList = ColorStateList.valueOf(Color.WHITE)
+                trackTintList = ColorStateList.valueOf(Color.argb(155, 52, 130, 255))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(36),
+            )
+            setOnCheckedChangeListener { _, checked ->
+                if (!syncingPanelControls) {
+                    onSettingsChanged { current ->
+                        current.copy(overlayAutoHideMs = if (checked) current.overlayAutoHideMs.takeIf { it > 0L } ?: 4_000L else 0L)
+                    }
+                }
+            }
+        }
+        panel.addView(autoHideToggle)
+
+        val autoHideDelayRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28))
+        }
+        autoHideDelayRow.addView(TextView(context).apply {
+            text = "เวลาหน่วงก่อนซ่อน"
+            textSize = 11f
+            setTextColor(Color.argb(225, 255, 255, 255))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        autoHideDelayLabel = TextView(context).apply {
+            text = if (settings.overlayAutoHideMs > 0L) "${settings.overlayAutoHideMs / 1_000L} วินาที  ▾" else "ปิด  ▾"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(125, 177, 255))
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(4), dp(4), dp(4))
+            contentDescription = "เลือกเวลาหน่วงก่อนซ่อนแถบควบคุม"
+            isClickable = true
+            setOnClickListener { anchor ->
+                val choices = listOf(3_000L, 4_000L, 5_000L, 8_000L)
+                android.widget.PopupMenu(context, anchor).apply {
+                    choices.forEach { delay ->
+                        val seconds = delay / 1_000L
+                        val item = menu.add(0, delay.toInt(), seconds.toInt(), "$seconds วินาที")
+                        item.isCheckable = true
+                        item.isChecked = settings.overlayAutoHideMs == delay
+                    }
+                    setOnMenuItemClickListener { item ->
+                        val selectedDelay = item.itemId.toLong()
+                        if (selectedDelay in choices) {
+                            onSettingsChanged { it.copy(overlayAutoHideMs = selectedDelay) }
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    show()
+                }
+            }
+        }
+        autoHideDelayRow.addView(autoHideDelayLabel)
+        panel.addView(autoHideDelayRow)
 
         bilingualToggle = Switch(context).apply {
             text = "แสดงต้นฉบับคู่กับคำแปล"
@@ -1626,7 +1708,7 @@ class SubtitleOverlayController(
         private const val MAX_HEIGHT_FRACTION = 0.96f
         private const val PINCH_GAIN = 1.2f
         private const val TAP_TIMEOUT_MS = 400L
-        private const val CONTROLS_AUTO_HIDE_MS = 3_000L
+        private const val CONTROLS_AUTO_HIDE_MS = 4_000L
 
         /**
          * Pure decision: given the current line count, the previous one, and the

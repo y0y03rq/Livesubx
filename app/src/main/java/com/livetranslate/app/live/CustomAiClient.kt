@@ -17,6 +17,10 @@ import java.util.concurrent.TimeUnit
  * OpenAI-compatible custom provider client. ASR and translation use independent
  * endpoint paths and models so either stage can be routed to a different service.
  */
+class CustomProviderTransientException(message: String) : IOException(message)
+
+class CustomProviderHttpException(val statusCode: Int, message: String) : IllegalStateException(message)
+
 class CustomAiClient {
     suspend fun transcribe(
         pcm16kMono: ByteArray,
@@ -47,9 +51,7 @@ class CustomAiClient {
             .header("Authorization", "Bearer $apiKey")
             .post(multipart)
             .build()
-        execute(request) { body ->
-            JSONObject(body).optString("text").trim()
-        }
+        execute(request, ::parseTranscriptionResponse)
     }
 
     suspend fun translate(
@@ -86,11 +88,21 @@ class CustomAiClient {
             .header("Content-Type", "application/json")
             .post(body)
             .build()
-        execute(request) { response ->
-            JSONObject(response).optJSONArray("choices")
-                ?.optJSONObject(0)?.optJSONObject("message")
-                ?.optString("content")?.trim().orEmpty()
-        }
+        execute(request, ::parseChatCompletionResponse)
+    }
+
+    suspend fun testAsrConnection(
+        baseUrl: String,
+        endpointPath: String,
+        apiKey: String,
+        model: String,
+    ): Result<String> = runCatching {
+        val silence = ByteArray(16_000)
+        val result = transcribe(
+            pcm16kMono = silence, baseUrl = baseUrl, endpointPath = endpointPath,
+            apiKey = apiKey, model = model,
+        )
+        if (result.isBlank()) "Endpoint ตอบกลับแล้ว (ไม่พบเสียงพูดในไฟล์ทดสอบ)" else result
     }
 
     suspend fun testConnection(
@@ -122,6 +134,37 @@ class CustomAiClient {
         }
     }
 
+    /**
+     * Treat malformed provider payloads as transport/protocol failures so the stage backup
+     * can take over instead of silently accepting an empty transcript.
+     */
+    private fun parseTranscriptionResponse(body: String): String = try {
+        val json = JSONObject(body)
+        if (!json.has("text") || json.isNull("text")) {
+            throw IOException("Custom ASR response is missing the text field")
+        }
+        json.optString("text").trim()
+    } catch (e: IOException) {
+        throw e
+    } catch (e: Exception) {
+        throw IOException("Custom ASR returned an invalid JSON response", e)
+    }
+
+    private fun parseChatCompletionResponse(body: String): String = try {
+        val choices = JSONObject(body).optJSONArray("choices")
+            ?: throw IOException("Custom Translation response is missing choices")
+        val message = choices.optJSONObject(0)?.optJSONObject("message")
+            ?: throw IOException("Custom Translation response is missing message content")
+        if (!message.has("content") || message.isNull("content")) {
+            throw IOException("Custom Translation response is missing message content")
+        }
+        message.optString("content").trim()
+    } catch (e: IOException) {
+        throw e
+    } catch (e: Exception) {
+        throw IOException("Custom Translation returned an invalid JSON response", e)
+    }
+
     private fun <T> execute(request: Request, parse: (String) -> T): T {
         httpClient.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
@@ -130,7 +173,9 @@ class CustomAiClient {
                     val error = JSONObject(body).opt("error")
                     if (error is JSONObject) error.optString("message") else error?.toString().orEmpty()
                 }.getOrNull().orEmpty()
-                throw IOException(detail.ifBlank { "Custom AI request failed (HTTP ${response.code})" })
+                val message = detail.ifBlank { "Custom AI request failed (HTTP ${response.code})" }
+                if (response.code == 429 || response.code >= 500) throw CustomProviderTransientException(message)
+                throw CustomProviderHttpException(response.code, message)
             }
             return parse(body)
         }

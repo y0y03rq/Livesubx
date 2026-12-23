@@ -9,6 +9,7 @@
 
     <string name="tab_subtitle">Subtitles</string>
     <string name="tab_settings">Settings</string>
+    <string name="tab_cache">Cache</string>
 
     <string name="subtitle_title">Live subtitles</string>
     <string name="subtitle_subtitle">Capture system playback · Gemini Live Translate</string>
@@ -33,6 +34,7 @@
     <string name="audio_source_mic">Microphone</string>
     <string name="audio_source_both">Media + Microphone</string>
     <string name="subtitle_export_md">Export this session as Markdown</string>
+    <string name="subtitle_export_srt">Export this session as SRT</string>
     <string name="subtitle_export_ok">Saved to Downloads: %1$s</string>
     <string name="subtitle_export_fail">Export failed: %1$s</string>
     <string name="subtitle_export_empty">Nothing to export</string>
@@ -244,4 +246,17 @@
     <string name="msg_start_failed">Start failed: %1$s</string>
     <string name="msg_requesting_projection">Requesting screen capture…</string>
     <string name="msg_key_saved">API Key saved</string>
+    <string name="subtitle_export_copied">Copied to clipboard</string>
+    <string name="subtitle_export_srt_unavailable">No timestamped lines for this session. Try TXT or Markdown.</string>
+    <string name="export_panel_title">Save subtitles</string>
+    <string name="export_panel_from_session">Latest session</string>
+    <string name="export_panel_from_cache">Cached session · %1$d lines · %2$s</string>
+    <string name="export_panel_content">What to keep</string>
+    <string name="export_content_source">Original</string>
+    <string name="export_content_translation">Translation</string>
+    <string name="export_content_both">Both</string>
+    <string name="export_panel_format">Format</string>
+    <string name="export_panel_srt_note">SRT has timestamps and needs line-by-line results (Groq or custom pipeline). Use TXT or Markdown for Gemini Live.</string>
+    <string name="export_panel_save">Save to Downloads</string>
+    <string name="export_panel_copy">Copy</string>
 </resources>

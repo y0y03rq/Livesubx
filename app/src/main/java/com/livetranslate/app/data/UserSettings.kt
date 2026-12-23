@@ -26,7 +26,11 @@ data class UserSettings(
     val independentAiPipelineEnabled: Boolean = false,
     val asrProvider: String = Defaults.ASR_PROVIDER,
     val textTranslationProvider: String = Defaults.TEXT_TRANSLATION_PROVIDER,
+    val asrBackupProvider: String = Defaults.NO_BACKUP_PROVIDER,
+    val textTranslationBackupProvider: String = Defaults.NO_BACKUP_PROVIDER,
     val customBaseUrl: String = Defaults.CUSTOM_BASE_URL,
+    val customAsrBaseUrl: String = Defaults.CUSTOM_BASE_URL,
+    val customTranslationBaseUrl: String = Defaults.CUSTOM_BASE_URL,
     val customAsrModel: String = Defaults.CUSTOM_ASR_MODEL,
     val customTranslationModel: String = Defaults.CUSTOM_TRANSLATION_MODEL,
     val customTranscriptionPath: String = Defaults.CUSTOM_TRANSCRIPTION_PATH,
@@ -39,6 +43,8 @@ data class UserSettings(
     val selectedTranslatorModelId: String = Defaults.SELECTED_TRANSLATOR_MODEL_ID,
     val customModelsJson: String = "",
     val overlayAutoHideMs: Long = Defaults.OVERLAY_AUTO_HIDE_MS,
+    /** Keep the last session's subtitles on this device so they can be exported later. */
+    val cacheSessionSubtitles: Boolean = true,
 ) {
     /** Combined translation memory and instructions for integrated providers. */
     val effectiveTranslationPrompt: String
@@ -69,6 +75,7 @@ data class UserSettings(
         const val OVERLAY_HEIGHT_DP = 120
         const val ASR_PROVIDER = "GROQ"
         const val TEXT_TRANSLATION_PROVIDER = "GROQ"
+        const val NO_BACKUP_PROVIDER = "NONE"
         const val CUSTOM_BASE_URL = "https://api.openai.com/v1"
         const val CUSTOM_ASR_MODEL = "whisper-1"
         const val CUSTOM_TRANSLATION_MODEL = "gpt-4o-mini"
@@ -76,7 +83,7 @@ data class UserSettings(
         const val CUSTOM_CHAT_PATH = "/chat/completions"
         const val SELECTED_ASR_MODEL_ID = "builtin_asr_groq_whisper"
         const val SELECTED_TRANSLATOR_MODEL_ID = "builtin_tr_gemini"
-        const val OVERLAY_AUTO_HIDE_MS = 3_000L
+        const val OVERLAY_AUTO_HIDE_MS = 4_000L
         val AUDIO_SOURCE: AudioSourceMode = AudioSourceMode.MEDIA
     }
 }

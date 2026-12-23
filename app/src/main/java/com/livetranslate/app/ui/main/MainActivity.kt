@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +47,7 @@ import com.livetranslate.app.service.SubtitleSessionService
 import com.livetranslate.app.ui.settings.SettingsScreen
 import com.livetranslate.app.ui.settings.SettingsViewModel
 import com.livetranslate.app.ui.settings.SettingsViewModelFactory
+import com.livetranslate.app.ui.subtitle.CacheExportScreen
 import com.livetranslate.app.ui.subtitle.SubtitleScreen
 import com.livetranslate.app.ui.subtitle.SubtitleViewModel
 import com.livetranslate.app.ui.subtitle.SubtitleViewModelFactory
@@ -72,12 +74,12 @@ class MainActivity : ComponentActivity() {
             AppTheme {
                 val scope = rememberCoroutineScope()
                 var tab by remember {
-                    mutableIntStateOf(if (intent?.getBooleanExtra(EXTRA_OPEN_SETTINGS, false) == true) 1 else 0)
+                    mutableIntStateOf(if (intent?.getBooleanExtra(EXTRA_OPEN_SETTINGS, false) == true) 2 else 0)
                 }
                 val openSettingsRequest by settingsNavigationRequest.collectAsStateWithLifecycle()
                 LaunchedEffect(openSettingsRequest) {
                     if (openSettingsRequest) {
-                        tab = 1
+                        tab = 2
                         settingsNavigationRequest.value = false
                     }
                 }
@@ -96,6 +98,8 @@ class MainActivity : ComponentActivity() {
                 val session by SessionBus.state.collectAsStateWithLifecycle()
                 val settings by subtitleVm.settings.collectAsStateWithLifecycle()
                 val exportMessage by subtitleVm.exportMessage.collectAsStateWithLifecycle()
+                val cacheInfo by subtitleVm.cacheInfo.collectAsStateWithLifecycle()
+                LaunchedEffect(session.status, session.canExport) { subtitleVm.refreshCacheInfo() }
 
                 var pendingStart by remember { mutableStateOf(false) }
 
@@ -236,6 +240,12 @@ class MainActivity : ComponentActivity() {
                             NavigationBarItem(
                                 selected = tab == 1,
                                 onClick = { tab = 1 },
+                                icon = Icons.Outlined.FolderOpen,
+                                label = stringResource(R.string.tab_cache),
+                            )
+                            NavigationBarItem(
+                                selected = tab == 2,
+                                onClick = { tab = 2 },
                                 icon = Icons.Outlined.Settings,
                                 label = stringResource(R.string.tab_settings),
                             )
@@ -293,11 +303,16 @@ class MainActivity : ComponentActivity() {
                                         requestStartSubtitle()
                                     }
                                 },
-                                onExport = { subtitleVm.exportLastSession() },
+                                cacheInfo = cacheInfo,
+                                onExportSession = { c, f, clip ->
+                                    subtitleVm.exportSession(c, f, fromCache = !session.canExport, toClipboard = clip)
+                                },
+                                onManualSave = { subtitleVm.saveCurrentSessionManually() },
                                 canDrawOverlays = PermissionUtils.canDrawOverlays(this@MainActivity),
                                 onSelectAsr = { m -> scope.launch { subtitleVm.selectAsrModel(m) } },
                                 onSelectTranslator = { m -> scope.launch { subtitleVm.selectTranslatorModel(m) } },
                             )
+                            1 -> CacheExportScreen(modifier = Modifier.fillMaxSize())
                             else -> SettingsScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 viewModel = settingsVm,

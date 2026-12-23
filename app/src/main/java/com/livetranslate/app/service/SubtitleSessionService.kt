@@ -61,6 +61,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.yield
 
+private class InvalidTranslationOutputException(message: String) : IllegalStateException(message)
+private class InvalidAsrOutputException(message: String) : IllegalStateException(message)
+
 /**
  * Foreground session: audio capture (media / mic / both) + Live WS + floating overlay.
  */
@@ -89,6 +92,10 @@ class SubtitleSessionService : Service() {
     private var reconnectAttempts = 0
     private val recognitionHandler = Handler(Looper.getMainLooper())
     private val translationMutex = Mutex()
+    private val cachePersistenceMutex = Mutex()
+    private val cacheWriteGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    private val latestPersistedCacheGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    private var cachedSession: com.livetranslate.app.util.CachedSession? = null
     private val flashTranslationClient = GeminiFlashTranslationClient()
     private val groqTranslationClient = GroqTranslationClient()
     private val customAiClient = CustomAiClient()
@@ -111,6 +118,8 @@ class SubtitleSessionService : Service() {
     private var audioSourceMode: AudioSourceMode = AudioSourceMode.MEDIA
     private var captureStarted = false
     private var stopping = false
+    /** Serializes start/stop/reconnect so double-tap or callback races cannot tear down a live session twice. */
+    private val sessionLock = Any()
 
     private var accumulatedInput = StringBuilder()
     private var accumulatedOutput = StringBuilder()
@@ -182,16 +191,22 @@ class SubtitleSessionService : Service() {
     }
 
     private fun startSession(resultCode: Int?, data: Intent?) {
-        // A previous session may still be alive (double-tap / callback race) —
-        // tear it down synchronously first so overlays and pipelines never double.
-        if (sessionJob?.isActive == true || eventsJob?.isActive == true || overlay != null) {
-            stopEverything(AppStrings.get(R.string.status_restarting))
+        synchronized(sessionLock) {
+            // A previous session may still be alive (double-tap / callback race) —
+            // tear it down synchronously first so overlays and pipelines never double.
+            if (stopping) return
+            if (sessionJob?.isActive == true || eventsJob?.isActive == true || overlay != null) {
+                stopEverything(AppStrings.get(R.string.status_restarting))
+            }
+            stopping = false
         }
-        stopping = false
         reconnectAttempts = 0
         SessionBus.setStatus(SessionBus.Status.Starting, AppStrings.get(R.string.status_starting))
+        diag("session", "startSession audioSource=$audioSourceMode resultCode=$resultCode")
         SessionBus.clearExport()
-        com.livetranslate.app.util.SessionHistoryCache.flushToDisk(applicationContext)
+        cachedSession = null
+        com.livetranslate.app.util.SessionLibraryRepository.setActiveSessionId(applicationContext, null)
+        com.livetranslate.app.util.SessionHistoryCache.clear()
         com.livetranslate.app.util.SrtExporter.startSession()
         com.livetranslate.app.util.SessionUsageTracker.reset()
         recentTranscripts.clear()
@@ -230,6 +245,17 @@ class SubtitleSessionService : Service() {
         data: Intent?,
     ) {
         currentSettings = app.settingsRepository.settings.first()
+        if (currentSettings.cacheSessionSubtitles) {
+            cachedSession = com.livetranslate.app.util.SessionLibraryRepository.create(
+                title = "Live session",
+                sourceLanguageCode = "auto",
+                targetLanguageCode = currentSettings.targetLanguageCode,
+            )
+            com.livetranslate.app.util.SessionLibraryRepository.setActiveSessionId(
+                applicationContext, cachedSession?.id,
+            )
+            persistSessionCache(complete = false)
+        }
         val selectedGroqChatModel = if (currentSettings.translationProvider == TranslationProvider.GROQ) app.apiKeyStore.getGroqChatModel() else ""
         val needsGeminiTextKey = currentSettings.translationProvider == TranslationProvider.GROQ &&
             selectedGroqChatModel == GroqTranslationClient.HYBRID_GEMINI_MODEL
@@ -237,8 +263,32 @@ class SubtitleSessionService : Service() {
         val asrProvider = currentSettings.asrProvider.uppercase()
         val textProvider = currentSettings.textTranslationProvider.uppercase()
         val independentKeysReady = !independent || (
-            (when (asrProvider) { "CUSTOM" -> app.apiKeyStore.hasCustomApiKey(); "GROQ" -> app.apiKeyStore.hasGroqApiKey(); "GEMINI" -> app.apiKeyStore.hasApiKey(); "SENSEVOICE" -> true; else -> false }) &&
-            (when (textProvider) { "CUSTOM" -> app.apiKeyStore.hasCustomApiKey(); "GROQ" -> app.apiKeyStore.hasGroqApiKey(); "GEMINI" -> app.apiKeyStore.hasApiKey(); else -> false })
+            (when (asrProvider) {
+                "CUSTOM" -> app.apiKeyStore.hasCustomAsrApiKey()
+                "GROQ" -> app.apiKeyStore.hasGroqApiKey()
+                "GEMINI" -> app.apiKeyStore.hasApiKey()
+                "SENSEVOICE" -> true
+                else -> false
+            }) &&
+            (when (textProvider) {
+                "CUSTOM" -> app.apiKeyStore.hasCustomTranslationApiKey()
+                "GROQ" -> app.apiKeyStore.hasGroqApiKey()
+                "GEMINI" -> app.apiKeyStore.hasApiKey()
+                else -> false
+            }) &&
+            (currentSettings.asrBackupProvider.equals("NONE", true) || when (currentSettings.asrBackupProvider.uppercase()) {
+                "CUSTOM" -> app.apiKeyStore.hasCustomAsrApiKey()
+                "GROQ" -> app.apiKeyStore.hasGroqApiKey()
+                "GEMINI" -> app.apiKeyStore.hasApiKey()
+                "SENSEVOICE" -> true
+                else -> false
+            }) &&
+            (currentSettings.textTranslationBackupProvider.equals("NONE", true) || when (currentSettings.textTranslationBackupProvider.uppercase()) {
+                "CUSTOM" -> app.apiKeyStore.hasCustomTranslationApiKey()
+                "GROQ" -> app.apiKeyStore.hasGroqApiKey()
+                "GEMINI" -> app.apiKeyStore.hasApiKey()
+                else -> false
+            })
         )
         val hasProviderKey = independentKeysReady && if (independent) true else when (currentSettings.translationProvider) {
             TranslationProvider.GROQ -> app.apiKeyStore.getGroqApiKey().isNotBlank() && (!needsGeminiTextKey || app.apiKeyStore.hasApiKey())
@@ -332,12 +382,15 @@ class SubtitleSessionService : Service() {
                                 reconnectAttempts = 0
                                 restartInProgress = false
                                 SessionBus.setStatus(SessionBus.Status.Running, AppStrings.get(R.string.status_translating))
+                                diag("ws", "WebSocket Ready")
                                 startCapturePipeline(client)
                             }
                             is LiveTranslateClient.ConnectionState.Failed -> {
+                                diag("ws", "WebSocket Failed: ${state.message}")
                                 handleConnectionLoss(state.message)
                             }
                             is LiveTranslateClient.ConnectionState.Closed -> {
+                                diag("ws", "WebSocket Closed")
                                 handleConnectionLoss(AppStrings.get(R.string.error_disconnected))
                             }
                             else -> Unit
@@ -359,9 +412,11 @@ class SubtitleSessionService : Service() {
                             reconnectAttempts = 0
                             restartInProgress = false
                             SessionBus.setStatus(SessionBus.Status.Running, AppStrings.get(R.string.status_translating))
+                            diag("ws", "SetupComplete")
                             startCapturePipeline(client)
                         }
                         is LiveTranslateClient.LiveEvent.InputTranscript -> {
+                            diag("asr", "input=${event.text.take(80)} lang=${event.languageCode ?: "?"}")
                             appendTranscript(accumulatedInput, event.text)
                             appendFull(fullInput, event.text)
                             val target = currentSettings.targetLanguageCode
@@ -396,14 +451,17 @@ class SubtitleSessionService : Service() {
                             appendTranscript(accumulatedOutput, event.text)
                             appendFull(fullOutput, event.text)
                             publishCaptionUpdate(inputChanged = false, outputChanged = true)
+                            diag("mt", "output=${event.text.take(80)}")
                         }
                         is LiveTranslateClient.LiveEvent.AudioChunk -> Unit
                         is LiveTranslateClient.LiveEvent.GoAway -> {
                             // Connection is about to be terminated by the server
                             // (~10-minute cap) — resume on a fresh connection.
+                            diag("ws", "GoAway timeLeftMs=${event.timeLeftMs}")
                             scheduleReconnect(AppStrings.get(R.string.status_server_goaway))
                         }
                         is LiveTranslateClient.LiveEvent.Error -> {
+                            diag("ws", "Error: ${event.message}")
                             handleConnectionLoss(event.message)
                         }
                         is LiveTranslateClient.LiveEvent.Debug -> {
@@ -438,7 +496,7 @@ class SubtitleSessionService : Service() {
             // Select credentials for the chosen provider.
             val key = if (currentSettings.independentAiPipelineEnabled) {
                 when (currentSettings.asrProvider.uppercase()) {
-                    "CUSTOM" -> app.apiKeyStore.getCustomApiKey()
+                    "CUSTOM" -> app.apiKeyStore.getCustomAsrApiKey()
                     "GEMINI" -> app.apiKeyStore.getApiKey()
                     "SENSEVOICE" -> "OFFLINE_SENSEVOICE"
                     else -> app.apiKeyStore.getGroqApiKey()
@@ -649,7 +707,9 @@ class SubtitleSessionService : Service() {
                             if (!onTarget) Log.w(TAG, "Dropped non-Thai subtitle: ${subtitle.take(60)}")
                             diag(
                                 "result",
-                                "provider=${currentSettings.translationProvider}" +
+                                "provider=" + (if (currentSettings.independentAiPipelineEnabled)
+                                    "${currentSettings.asrProvider}→${currentSettings.textTranslationProvider}"
+                                else currentSettings.translationProvider.name) +
                                     (if (usingGeminiFallback) "+gemini-fallback" else "") +
                                     " shown=$onTarget th=\"${subtitle.take(120)}\"",
                             )
@@ -663,6 +723,9 @@ class SubtitleSessionService : Service() {
                                 )
                                 appendTranscript(accumulatedOutput, subtitle)
                                 appendFull(fullOutput, subtitle)
+                                if (com.livetranslate.app.util.SrtExporter.cueCount() % 5 == 0) {
+                                    persistSessionCache(complete = false)
+                                }
                                 publishCaptionUpdate(inputChanged = false, outputChanged = true)
                             }
                         } catch (e: CancellationException) {
@@ -734,30 +797,38 @@ class SubtitleSessionService : Service() {
     private suspend fun translateIndependentPcm(pcm: ByteArray, app: LiveTranslateApp): String {
         val asr = currentSettings.asrProvider.uppercase()
         val translator = currentSettings.textTranslationProvider.uppercase()
-        val transcript = when (asr) {
-            "CUSTOM" -> customAiClient.transcribe(
-                pcm16kMono = pcm, baseUrl = currentSettings.customBaseUrl,
-                endpointPath = currentSettings.customTranscriptionPath,
-                apiKey = app.apiKeyStore.getCustomApiKey(), model = currentSettings.customAsrModel,
-                systemMemory = currentSettings.asrSystemMemory, systemPrompt = currentSettings.asrSystemPrompt,
-            )
-            "GROQ" -> groqTranslationClient.transcribePcm(
-                pcm16kMono = pcm, apiKey = app.apiKeyStore.getGroqApiKey(),
-                speechModel = app.apiKeyStore.getGroqSpeechModel(),
-                prompt = listOf(currentSettings.asrSystemMemory, currentSettings.asrSystemPrompt)
-                    .filter(String::isNotBlank).joinToString("\n\n"),
-            )
-            "GEMINI" -> flashTranslationClient.transcribeAudio(
-                pcm16kMono = pcm,
-                apiKey = app.apiKeyStore.getApiKey(),
-                systemInstructions = listOf(
-                    "Transcribe the spoken audio verbatim in its original language. Do not translate, summarize, censor, or add commentary. Return only the recognized speech.",
-                    currentSettings.asrSystemMemory,
-                    currentSettings.asrSystemPrompt,
-                ).filter(String::isNotBlank).joinToString("\n\n"),
-            )
-            else -> throw IllegalStateException("ASR Provider ไม่รองรับ: " + asr)
-        }.trim()
+        val asrStartedAtMs = android.os.SystemClock.elapsedRealtime()
+        diag("provider", "stage=asr selected=$asr started=true")
+        val transcript = withStageBackup("asr", asr, currentSettings.asrBackupProvider) { provider ->
+            when (provider) {
+                "CUSTOM" -> customAiClient.transcribe(
+                    pcm16kMono = pcm, baseUrl = currentSettings.customAsrBaseUrl,
+                    endpointPath = currentSettings.customTranscriptionPath,
+                    apiKey = app.apiKeyStore.getCustomAsrApiKey(), model = currentSettings.customAsrModel,
+                    systemMemory = currentSettings.asrSystemMemory, systemPrompt = currentSettings.asrSystemPrompt,
+                )
+                "GROQ" -> groqTranslationClient.transcribePcm(
+                    pcm16kMono = pcm, apiKey = app.apiKeyStore.getGroqApiKey(),
+                    speechModel = app.apiKeyStore.getGroqSpeechModel(),
+                    prompt = listOf(currentSettings.asrSystemMemory, currentSettings.asrSystemPrompt)
+                        .filter(String::isNotBlank).joinToString("\n\n"),
+                )
+                "GEMINI" -> flashTranslationClient.transcribeAudio(
+                    pcm16kMono = pcm,
+                    apiKey = app.apiKeyStore.getApiKey(),
+                    systemInstructions = listOf(
+                        "Transcribe the spoken audio verbatim in its original language. Do not translate, summarize, censor, or add commentary. Return only the recognized speech.",
+                        currentSettings.asrSystemMemory,
+                        currentSettings.asrSystemPrompt,
+                    ).filter(String::isNotBlank).joinToString("\n\n"),
+                )
+                else -> throw IllegalStateException("ASR Provider ไม่รองรับ: " + provider)
+            }.trim().also { transcript ->
+                if (transcript.isBlank()) throw InvalidAsrOutputException("$provider returned an empty transcript")
+            }
+        }
+        val asrElapsedMs = android.os.SystemClock.elapsedRealtime() - asrStartedAtMs
+        diag("provider", "stage=asr selected=$asr result=${if (transcript.isBlank()) "empty" else "ok"} elapsed_ms=$asrElapsedMs chars=${transcript.length}")
         if (transcript.isBlank()) return ""
         com.livetranslate.app.util.SessionUsageTracker.recordAsr(pcm.size)
         overlay?.showInterimTranscript(transcript)
@@ -769,35 +840,82 @@ class SubtitleSessionService : Service() {
         }
         val translationInstructions = listOf(currentSettings.translationSystemMemory, currentSettings.translationSystemPrompt)
             .filter(String::isNotBlank).joinToString("\n\n").ifBlank { currentSettings.effectiveTranslationPrompt }
-        val translated = when (translator) {
-            "CUSTOM" -> customAiClient.translate(
-                transcript = transcript, baseUrl = currentSettings.customBaseUrl,
-                endpointPath = currentSettings.customChatPath, apiKey = app.apiKeyStore.getCustomApiKey(),
-                model = currentSettings.customTranslationModel,
-                systemMemory = currentSettings.translationSystemMemory,
-                systemPrompt = currentSettings.translationSystemPrompt, previousLines = context,
-            )
-            "GROQ" -> groqTranslationClient.translateTranscriptToThai(
-                transcript = transcript, apiKey = app.apiKeyStore.getGroqApiKey(),
-                chatModel = app.apiKeyStore.getGroqChatModel(), previousLines = context,
-                systemPrompt = translationInstructions,
-            )
-            "GEMINI" -> flashTranslationClient.translateTranscriptToThai(
-                transcript, context, app.apiKeyStore.getApiKey(), translationInstructions,
-            )
-            else -> throw IllegalStateException("Translation Provider ไม่รองรับ: " + translator)
+        val translationStartedAtMs = android.os.SystemClock.elapsedRealtime()
+        diag("provider", "stage=translation selected=$translator started=true source_chars=${transcript.length}")
+        val translated = withStageBackup("translation", translator, currentSettings.textTranslationBackupProvider) { provider ->
+            val candidate = when (provider) {
+                "CUSTOM" -> customAiClient.translate(
+                    transcript = transcript, baseUrl = currentSettings.customTranslationBaseUrl,
+                    endpointPath = currentSettings.customChatPath, apiKey = app.apiKeyStore.getCustomTranslationApiKey(),
+                    model = currentSettings.customTranslationModel,
+                    systemMemory = currentSettings.translationSystemMemory,
+                    systemPrompt = currentSettings.translationSystemPrompt, previousLines = context,
+                )
+                "GROQ" -> groqTranslationClient.translateTranscriptToThai(
+                    transcript = transcript, apiKey = app.apiKeyStore.getGroqApiKey(),
+                    chatModel = app.apiKeyStore.getGroqChatModel(), previousLines = context,
+                    systemPrompt = translationInstructions,
+                )
+                "GEMINI" -> flashTranslationClient.translateTranscriptToThai(
+                    transcript, context, app.apiKeyStore.getApiKey(), translationInstructions,
+                )
+                else -> throw IllegalStateException("Translation Provider ไม่รองรับ: " + provider)
+            }
+            val cleaned = com.livetranslate.app.live.TargetLanguageGuard.stripPlaceholders(candidate)
+            if (cleaned.isBlank()) {
+                throw InvalidTranslationOutputException("$provider returned an empty translation")
+            }
+            if (!com.livetranslate.app.live.TargetLanguageGuard.accepts(cleaned, currentSettings.targetLanguageCode)) {
+                throw InvalidTranslationOutputException("$provider returned text outside the target language")
+            }
+            cleaned
         }
+        val translationElapsedMs = android.os.SystemClock.elapsedRealtime() - translationStartedAtMs
+        val translationAccepted = com.livetranslate.app.live.TargetLanguageGuard.accepts(
+            translated, currentSettings.targetLanguageCode,
+        )
+        diag("provider", "stage=translation selected=$translator result=${if (translated.isBlank()) "empty" else if (translationAccepted) "ok" else "wrong_language"} elapsed_ms=$translationElapsedMs output_chars=${translated.length}")
         com.livetranslate.app.util.SessionUsageTracker.recordTranslation(
             inputChars = transcript.length + translationInstructions.length,
             outputChars = translated.length,
         )
         recentTranscripts.addLast(transcript)
-        recentTranslations.addLast(translated)
+        // Never feed a wrong-language model response back as translation context.
+        // Keep the source/translation deques aligned with an empty translation slot.
+        recentTranslations.addLast(if (translationAccepted) translated else "")
         while (recentTranscripts.size > HYBRID_CONTEXT_LINES) recentTranscripts.removeFirst()
         while (recentTranslations.size > HYBRID_CONTEXT_LINES) recentTranslations.removeFirst()
         publishCaptionUpdate(inputChanged = true, outputChanged = false)
         return translated
     }
+    /**
+     * Each stage can fail over only to its own configured backup, and only once.
+     * Invalid credentials/configuration are not treated as transient provider failures.
+     */
+    private suspend fun <T> withStageBackup(
+        stage: String,
+        primary: String,
+        backup: String,
+        action: suspend (String) -> T,
+    ): T {
+        try {
+            return action(primary)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val retryable = e is InvalidAsrOutputException ||
+                e is InvalidTranslationOutputException ||
+                e is GroqRateLimitException ||
+                e is GroqTransientException ||
+                e is GroqRefusalException ||
+                e is com.livetranslate.app.live.CustomProviderTransientException ||
+                (e is java.io.IOException && e !is com.livetranslate.app.live.CustomProviderHttpException)
+            if (!retryable || backup.equals("NONE", true) || backup.equals(primary, true)) throw e
+            diag("fallback", "stage=$stage primary=$primary backup=$backup reason=" + e.javaClass.simpleName)
+            return action(backup)
+        }
+    }
+
     /**
      * Hybrid mode: Groq Whisper transcribes each media chunk, then text translation
      * follows the configured provider priority. Gemini Flash is the first
@@ -1045,7 +1163,10 @@ class SubtitleSessionService : Service() {
      * resumable and retries remain, reconnect transparently; otherwise stop.
      */
     private fun handleConnectionLoss(message: String) {
-        if (stopping || restartInProgress) return
+        diag("ws", "connectionLoss: $message")
+        synchronized(sessionLock) {
+            if (stopping || restartInProgress) return
+        }
         val client = liveClient
         // Close 1008 "session not found": the saved resumption handle is stale, so
         // retrying with it can never succeed. Drop it and start a fresh session.
@@ -1066,10 +1187,12 @@ class SubtitleSessionService : Service() {
      * special buffering is needed for a short reconnect window.
      */
     private fun scheduleReconnect(reason: String, allowFreshSession: Boolean = false) {
-        if (stopping || restartInProgress) return
-        // Failed state and Error event can both report the same loss —
-        // dedupe while a reconnect is already scheduled.
-        if (reconnectJob?.isActive == true) return
+        synchronized(sessionLock) {
+            if (stopping || restartInProgress) return
+            // Failed state and Error event can both report the same loss —
+            // dedupe while a reconnect is already scheduled.
+            if (reconnectJob?.isActive == true) return
+        }
         val client = liveClient ?: return
         val handle = client.lastResumptionHandle
         if (handle == null && !allowFreshSession) {
@@ -1371,7 +1494,7 @@ class SubtitleSessionService : Service() {
             val groqPipeline = !independent && currentSettings.translationProvider != TranslationProvider.GEMINI
             val key = if (independent) {
                 when (currentSettings.asrProvider.uppercase()) {
-                    "CUSTOM" -> app.apiKeyStore.getCustomApiKey()
+                    "CUSTOM" -> app.apiKeyStore.getCustomAsrApiKey()
                     "GEMINI" -> app.apiKeyStore.getApiKey()
                     else -> app.apiKeyStore.getGroqApiKey()
                 }
@@ -1455,9 +1578,44 @@ class SubtitleSessionService : Service() {
         }
     }
 
+
+    /**
+     * Snapshot the live transcript into a per-session record. Periodic saves are serialized
+     * on IO; the final save waits for the same queue so an older snapshot cannot win a race.
+     */
+    private fun persistSessionCache(complete: Boolean, waitForWrite: Boolean = false) {
+        if (!currentSettings.cacheSessionSubtitles) return
+        val current = cachedSession ?: return
+        // Allocate before dispatching to IO so an older snapshot cannot win a scheduling race.
+        val generation = cacheWriteGeneration.incrementAndGet()
+        val snapshot = current.copy(
+            cues = com.livetranslate.app.util.SrtExporter.snapshot(),
+            fullSource = fullInput.toString(),
+            fullTranslation = fullOutput.toString(),
+            complete = complete,
+        )
+        val write: suspend () -> Unit = {
+            cachePersistenceMutex.withLock {
+                if (generation < latestPersistedCacheGeneration.get()) return@withLock
+                runCatching {
+                    com.livetranslate.app.util.SessionLibraryRepository.save(applicationContext, snapshot)
+                    latestPersistedCacheGeneration.set(generation)
+                }.onFailure { Log.e(TAG, "session cache save failed", it) }
+            }
+        }
+        if (waitForWrite) {
+            kotlinx.coroutines.runBlocking(Dispatchers.IO) { write() }
+        } else {
+            ioScope.launch { write() }
+        }
+    }
+
     private fun stopEverything(message: String, error: Boolean = false) {
-        if (stopping) return
-        stopping = true
+        diag("session", "stopEverything message=$message error=$error")
+        synchronized(sessionLock) {
+            if (stopping) return
+            stopping = true
+        }
         restartInProgress = false
         releaseJapaneseSpeechRecognition()
         sessionJob?.cancel()
@@ -1466,6 +1624,11 @@ class SubtitleSessionService : Service() {
         reconnectJob = null
         reconnectAttempts = 0
         flushPreview()
+        if (currentSettings.cacheSessionSubtitles) {
+            persistSessionCache(complete = true, waitForWrite = true)
+            com.livetranslate.app.util.SrtExporter.persist(applicationContext)
+            com.livetranslate.app.util.SessionHistoryCache.flushToDisk(applicationContext)
+        }
         val inFull = fullInput.toString()
         val rawOut = fullOutput.toString()
         val outFull = when {
@@ -1507,6 +1670,14 @@ class SubtitleSessionService : Service() {
     }
 
     override fun onDestroy() {
+        diag("session", "onDestroy")
+        // Last-chance write for destruction paths that did not pass through stopEverything().
+        if (!stopping && currentSettings.cacheSessionSubtitles) {
+            flushPreview()
+            persistSessionCache(complete = true, waitForWrite = true)
+            com.livetranslate.app.util.SrtExporter.persist(applicationContext)
+            com.livetranslate.app.util.SessionHistoryCache.flushToDisk(applicationContext)
+        }
         releaseJapaneseSpeechRecognition()
         mediaCapturer?.stop()
         micCapturer?.stop()

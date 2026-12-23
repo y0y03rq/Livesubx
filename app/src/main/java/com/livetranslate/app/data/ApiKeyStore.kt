@@ -59,6 +59,15 @@ class ApiKeyStore(context: Context) {
 
     fun hasCustomApiKey(): Boolean = getCustomApiKey().isNotBlank()
 
+    /** Separate credentials for each custom pipeline stage. Legacy key remains a migration fallback. */
+    fun getCustomAsrApiKey(): String = prefs.getString(KEY_CUSTOM_ASR_API, "").orEmpty().trim().ifBlank { getCustomApiKey() }
+    fun setCustomAsrApiKey(value: String) { prefs.edit().putString(KEY_CUSTOM_ASR_API, value.trim()).apply() }
+    fun hasCustomAsrApiKey(): Boolean = getCustomAsrApiKey().isNotBlank()
+
+    fun getCustomTranslationApiKey(): String = prefs.getString(KEY_CUSTOM_TRANSLATION_API, "").orEmpty().trim().ifBlank { getCustomApiKey() }
+    fun setCustomTranslationApiKey(value: String) { prefs.edit().putString(KEY_CUSTOM_TRANSLATION_API, value.trim()).apply() }
+    fun hasCustomTranslationApiKey(): Boolean = getCustomTranslationApiKey().isNotBlank()
+
     fun getModelApiKey(modelId: String): String {
         val direct = prefs.getString("model_key_$modelId", "").orEmpty().trim()
         if (direct.isNotEmpty()) return direct
@@ -210,6 +219,8 @@ class ApiKeyStore(context: Context) {
         private const val KEY_API_LIST = "api_key_list"
         private const val KEY_GROQ_API = "groq_api_key"
         private const val KEY_CUSTOM_API = "custom_api_key"
+        private const val KEY_CUSTOM_ASR_API = "custom_asr_api_key"
+        private const val KEY_CUSTOM_TRANSLATION_API = "custom_translation_api_key"
         private const val KEY_GROQ_API_LIST = "groq_api_key_list"
         private const val KEY_GROQ_CHAT_MODEL = "groq_chat_model"
         private const val KEY_GROQ_SPEECH_MODEL = "groq_speech_model"

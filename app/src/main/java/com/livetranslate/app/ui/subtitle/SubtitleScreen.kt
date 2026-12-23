@@ -44,6 +44,9 @@ import com.livetranslate.app.ui.components.SectionCard
 import com.livetranslate.app.ui.components.StatusPill
 import com.livetranslate.app.ui.components.StatusTone
 import com.livetranslate.app.ui.theme.Booth
+import com.livetranslate.app.util.ExportContent
+import com.livetranslate.app.util.ExportFormat
+import com.livetranslate.app.util.SrtExporter
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -62,7 +65,9 @@ fun SubtitleScreen(
     onStart: () -> Unit,
     onStop: () -> Unit,
     onRestart: () -> Unit,
-    onExport: () -> Unit,
+    cacheInfo: SrtExporter.CacheInfo? = null,
+    onExportSession: (ExportContent, ExportFormat, Boolean) -> Unit = { _, _, _ -> },
+    onManualSave: () -> Unit = {},
     canDrawOverlays: Boolean,
     onSelectAsr: (com.livetranslate.app.data.AiModelConfig) -> Unit = {},
     onSelectTranslator: (com.livetranslate.app.data.AiModelConfig) -> Unit = {},
@@ -401,31 +406,27 @@ fun SubtitleScreen(
 
         if (session.canExport && !running) {
             SectionCard {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Button(
-                        onClick = onExport,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.subtitle_export_md),
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("บันทึก Session เข้า Cache", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text("เก็บรอบนี้ไว้ในคลัง Session", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     }
-                    if (!exportMessage.isNullOrBlank()) {
-                        Text(
-                            text = exportMessage,
-                            fontSize = 13.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
+                    Button(onClick = onManualSave) { Text("บันทึก") }
                 }
             }
         }
-
+        if ((session.canExport || cacheInfo != null) && !running) {
+            ExportPanel(
+                fromCache = !session.canExport,
+                cacheInfo = cacheInfo,
+                message = exportMessage,
+                onExport = onExportSession,
+            )
+        }
         Spacer(modifier = Modifier.height(24.dp))
     }
 

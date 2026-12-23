@@ -129,6 +129,7 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.3")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.savedstate:savedstate-ktx:1.3.0")
 
     implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.3")
@@ -143,4 +144,5 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }

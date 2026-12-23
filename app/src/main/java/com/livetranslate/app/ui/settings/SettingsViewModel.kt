@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.livetranslate.app.data.ApiKeyStore
 import com.livetranslate.app.data.SupportedLanguages
 import com.livetranslate.app.data.UserSettings
+import com.livetranslate.app.data.TranslationProvider
 import com.livetranslate.app.data.UserSettingsRepository
 import com.livetranslate.app.live.LiveTranslateClient
 import com.livetranslate.app.live.GroqTranslationClient
@@ -102,6 +103,49 @@ class SettingsViewModel(
 
     private val _customApiKey = MutableStateFlow(apiKeyStore.getCustomApiKey())
     val customApiKey: StateFlow<String> = _customApiKey.asStateFlow()
+    private val _customAsrApiKey = MutableStateFlow(apiKeyStore.getCustomAsrApiKey())
+    val customAsrApiKey: StateFlow<String> = _customAsrApiKey.asStateFlow()
+    private val _customTranslationApiKey = MutableStateFlow(apiKeyStore.getCustomTranslationApiKey())
+    val customTranslationApiKey: StateFlow<String> = _customTranslationApiKey.asStateFlow()
+
+    fun updateCustomAsrApiKey(value: String) { _customAsrApiKey.value = value; clearTestResult() }
+    fun updateCustomTranslationApiKey(value: String) { _customTranslationApiKey.value = value; clearTestResult() }
+    fun saveCustomAsrApiKey() { apiKeyStore.setCustomAsrApiKey(_customAsrApiKey.value) }
+    fun saveCustomTranslationApiKey() { apiKeyStore.setCustomTranslationApiKey(_customTranslationApiKey.value) }
+
+    fun testCustomAsrConnection(baseUrl: String, path: String, model: String) {
+        viewModelScope.launch {
+            _testing.value = true
+            saveCustomAsrApiKey()
+            _testResult.value = "กำลังทดสอบ Custom ASR..."
+            val result = com.livetranslate.app.live.CustomAiClient().testAsrConnection(
+                baseUrl = baseUrl, endpointPath = path,
+                apiKey = apiKeyStore.getCustomAsrApiKey(), model = model,
+            )
+            _testResult.value = result.fold(
+                onSuccess = { "ASR ตอบกลับสำเร็จ: $it" },
+                onFailure = { "ASR เชื่อมต่อไม่สำเร็จ: ${it.message ?: "ไม่ทราบสาเหตุ"}" },
+            )
+            _testing.value = false
+        }
+    }
+
+    fun testCustomTranslationConnection(baseUrl: String, path: String, model: String) {
+        viewModelScope.launch {
+            _testing.value = true
+            saveCustomTranslationApiKey()
+            _testResult.value = "กำลังทดสอบ Custom Translation..."
+            val result = com.livetranslate.app.live.CustomAiClient().testConnection(
+                baseUrl = baseUrl, endpointPath = path,
+                apiKey = apiKeyStore.getCustomTranslationApiKey(), model = model,
+            )
+            _testResult.value = result.fold(
+                onSuccess = { "Translation ตอบกลับสำเร็จ: $it" },
+                onFailure = { "Translation เชื่อมต่อไม่สำเร็จ: ${it.message ?: "ไม่ทราบสาเหตุ"}" },
+            )
+            _testing.value = false
+        }
+    }
 
     fun updateCustomApiKey(value: String) {
         _customApiKey.value = value
@@ -200,6 +244,29 @@ class SettingsViewModel(
         val parsed = com.livetranslate.app.data.SettingsBackupManager.parseJson(rawJson)
         return parsed.map { payload ->
             payload.apiKeys.forEach { (id, key) -> apiKeyStore.setModelApiKey(id, key) }
+            payload.providerApiKeys.forEach { (provider, keys) ->
+                when (provider.uppercase()) {
+                    "GEMINI" -> apiKeyStore.setApiKeys(keys)
+                    "GROQ" -> apiKeyStore.setGroqApiKeys(keys)
+                    "CUSTOM" -> apiKeyStore.setCustomApiKey(keys.firstOrNull().orEmpty())
+                    "CUSTOM_ASR" -> apiKeyStore.setCustomAsrApiKey(keys.firstOrNull().orEmpty())
+                    "CUSTOM_TRANSLATION" -> apiKeyStore.setCustomTranslationApiKey(keys.firstOrNull().orEmpty())
+                }
+            }
+            // Refresh the visible key fields immediately after import; otherwise the
+            // encrypted store contains the restored keys while this ViewModel still
+            // displays the stale pre-import values until the screen is recreated.
+            val restoredGeminiKeys = apiKeyStore.getApiKeys()
+            _apiKeyFields.value = (restoredGeminiKeys.ifEmpty { listOf("") })
+                .map { TextFieldValue(it, TextRange(it.length)) }
+            val restoredGroqKeys = apiKeyStore.getGroqApiKeys()
+            _groqApiKeyFields.value = (restoredGroqKeys.ifEmpty { listOf("") })
+                .map { TextFieldValue(it, TextRange(it.length)) }
+            _groqApiKey.value = restoredGroqKeys.firstOrNull().orEmpty()
+            _customApiKey.value = apiKeyStore.getCustomApiKey()
+            _customAsrApiKey.value = apiKeyStore.getCustomAsrApiKey()
+            _customTranslationApiKey.value = apiKeyStore.getCustomTranslationApiKey()
+            clearTestResult()
             update { current ->
                 current.copy(
                     targetLanguageCode = payload.targetLanguageCode,
@@ -214,6 +281,23 @@ class SettingsViewModel(
                     asrSystemPrompt = payload.asrSystemPrompt,
                     translationSystemMemory = payload.translationSystemMemory,
                     translationSystemPrompt = payload.translationSystemPrompt,
+                    independentAiPipelineEnabled = payload.independentAiPipelineEnabled,
+                    asrProvider = payload.asrProvider,
+                    textTranslationProvider = payload.textTranslationProvider,
+                    asrBackupProvider = payload.asrBackupProvider,
+                    textTranslationBackupProvider = payload.textTranslationBackupProvider,
+                    translationProvider = TranslationProvider.fromStorage(payload.translationProvider),
+                    customBaseUrl = payload.customBaseUrl,
+                    customAsrBaseUrl = payload.customAsrBaseUrl,
+                    customTranslationBaseUrl = payload.customTranslationBaseUrl,
+                    customAsrModel = payload.customAsrModel,
+                    customTranslationModel = payload.customTranslationModel,
+                    customTranscriptionPath = payload.customTranscriptionPath,
+                    customChatPath = payload.customChatPath,
+                    overlayX = payload.overlayX,
+                    overlayY = payload.overlayY,
+                    overlayWidthDp = payload.overlayWidthDp,
+                    overlayHeightDp = payload.overlayHeightDp,
                 )
             }
             "นำเข้าการตั้งค่าเรียบร้อย (${payload.customModels.size} Custom Models)"
