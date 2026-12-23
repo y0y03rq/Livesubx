@@ -432,7 +432,7 @@ fun SettingsScreen(
                                             if (res.didFallback) " (สลับ Fallback อัตโนมัติ)" else ""
                                     }.onFailure { err ->
                                         liveResult = ""
-                                        liveMeta = "❌ \${err.message ?: "แปลไม่สำเร็จ"}"
+                                        liveMeta = "❌ แปลไม่สำเร็จ — ตรวจสอบ API Key หรือ Model ID"
                                     }
                                     isRunningLive = false
                                 }
