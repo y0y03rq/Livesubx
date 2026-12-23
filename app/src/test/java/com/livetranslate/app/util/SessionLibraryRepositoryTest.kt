@@ -44,6 +44,22 @@ class SessionLibraryRepositoryTest {
         assertFalse(File(context().filesDir, "session_library/${session.id}.json").exists())
     }
 
+    @Test fun quarantinesCorruptRecordAndStillMigratesLegacyCache() {
+        clean()
+        val library = File(context().filesDir, "session_library").apply { mkdirs() }
+        File(library, "broken.json").writeText("{not-valid-json")
+
+        SrtExporter.startSession()
+        SrtExporter.recordCue("legacy source", "legacy translation")
+        assertTrue(SrtExporter.persist(context()))
+
+        val sessions = SessionLibraryRepository.list(context())
+
+        assertNotNull(sessions.firstOrNull { it.id == "legacy-last-session" })
+        assertTrue(library.listFiles().orEmpty().any { it.name.contains(".corrupt-") })
+        assertTrue(File(context().filesDir, "history_cache/last_session_cues.json").exists())
+    }
+
     @Test fun migratesLegacyCacheWithoutRemovingIt() {
         clean()
         SrtExporter.startSession()

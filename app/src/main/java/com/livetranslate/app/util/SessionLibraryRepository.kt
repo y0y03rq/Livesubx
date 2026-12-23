@@ -84,15 +84,30 @@ object SessionLibraryRepository {
 
     fun list(context: Context): List<CachedSession> {
         migrateLegacy(context)
-        val local = directory(context).listFiles()
-            .orEmpty()
-            .filter { it.isFile && it.extension == "json" }
-            .mapNotNull { file -> runCatching { decode(file.readText()) }.getOrNull() }
+        val local = readLocalSessions(context)
         val external = readExternal(context)
         return (local + external).groupBy { it.id }.map { (_, copies) ->
             copies.maxBy { it.updatedAtMs }
         }.sortedByDescending { it.updatedAtMs }
     }
+
+    /**
+     * Reads valid internal records and quarantines malformed JSON instead of silently
+     * leaving it to block legacy migration on every subsequent launch.
+     */
+    private fun readLocalSessions(context: Context): List<CachedSession> =
+        directory(context).listFiles().orEmpty()
+            .filter { it.isFile && it.extension == "json" }
+            .mapNotNull { file ->
+                runCatching { decode(file.readText()) }.getOrNull() ?: run {
+                    val quarantined = File(
+                        file.parentFile,
+                        "${file.name}.corrupt-${System.currentTimeMillis()}-${UUID.randomUUID()}",
+                    )
+                    file.renameTo(quarantined)
+                    null
+                }
+            }
 
     fun get(context: Context, id: String): CachedSession? {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,80}")))
@@ -123,8 +138,7 @@ object SessionLibraryRepository {
     /** Imports the old single-session cache without deleting or modifying the legacy files. */
     @Synchronized
     fun migrateLegacy(context: Context): Boolean {
-        val dir = directory(context)
-        if (dir.listFiles().orEmpty().any { it.isFile && it.extension == "json" }) return false
+        if (readLocalSessions(context).isNotEmpty()) return false
         val legacy = SrtExporter.loadCache(context)
         if (legacy.isEmpty()) return false
         val info = SrtExporter.cachedInfo(context)
