@@ -21,7 +21,7 @@ object NeonLegacyBridge {
             .putString("groq_key", groq?.apiKey.orEmpty())
             .putString("groq_model", groq?.model.orEmpty().ifEmpty { "qwen/qwen3.8-27b" })
             .putString("gemini_key", gemini?.apiKey.orEmpty())
-            .putString("gemini_model", gemini?.model.orEmpty().ifEmpty { "gemini-2.5-flash" })
+            .putString("gemini_model", gemini?.model.orEmpty().ifEmpty { "gemini-3.5-flash-lite" })
             .putString("custom_prompt", state.customPrompt)
             .putString("system_memory", state.systemMemory)
             .putFloat("overlay_font_sp", state.fontSizeSp)

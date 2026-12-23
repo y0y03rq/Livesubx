@@ -67,7 +67,7 @@ data class NeonConfigState(
                 name = "✨ Google Gemini Flash",
                 type = "gemini",
                 baseUrl = "https://generativelanguage.googleapis.com/v1beta",
-                model = "gemini-2.5-flash",
+                model = "gemini-3.5-flash-lite",
                 apiKey = ""
             ),
             NeonAiProfile(
@@ -207,7 +207,7 @@ object NeonProfileStore {
         val t0 = System.currentTimeMillis()
         runCatching {
             if (profile.type.equals("gemini", ignoreCase = true)) {
-                val model = profile.model.trim().ifEmpty { "gemini-2.5-flash" }
+                val model = profile.model.trim().ifEmpty { "gemini-3.5-flash-lite" }
                 val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$firstKey"
                 val body = JSONObject().apply {
                     put("contents", JSONArray().put(JSONObject().apply {

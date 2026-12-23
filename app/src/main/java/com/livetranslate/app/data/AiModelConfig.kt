@@ -98,7 +98,7 @@ object BuiltInModels {
             engineType = ModelEngineType.OPENAI_COMPATIBLE,
             baseUrl = "https://integrate.api.nvidia.com/v1",
             endpointPath = "/chat/completions",
-            modelId = "nvidia/llama-3.1-nemotron-70b-instruct",
+            modelId = "nvidia/nemotron-3.5-lightning-30b-a3b",
             isBuiltIn = true,
         ),
     )

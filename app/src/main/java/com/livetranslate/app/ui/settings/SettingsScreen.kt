@@ -209,7 +209,7 @@ fun SettingsScreen(
                             var showAsrKey by remember { mutableStateOf(false) }
 
                             NeonInputLabel("🌐 SenseVoice Cloud Endpoint URL")
-                            OutlinedTextField(
+                            OutlinedTextField(colors = neonFieldColors(), 
                                 value = urlInput,
                                 onValueChange = { urlInput = it },
                                 singleLine = true,
@@ -218,7 +218,7 @@ fun SettingsScreen(
                             )
                             Spacer(Modifier.height(8.dp))
                             NeonInputLabel("🔑 SenseVoice API Key")
-                            OutlinedTextField(
+                            OutlinedTextField(colors = neonFieldColors(), 
                                 value = keyInput,
                                 onValueChange = { keyInput = it },
                                 singleLine = true,
@@ -232,7 +232,7 @@ fun SettingsScreen(
                             )
                             Spacer(Modifier.height(8.dp))
                             NeonInputLabel("🤖 SenseVoice Model")
-                            OutlinedTextField(
+                            OutlinedTextField(colors = neonFieldColors(), 
                                 value = modelInput,
                                 onValueChange = { modelInput = it },
                                 singleLine = true,
@@ -410,7 +410,7 @@ fun SettingsScreen(
                         var liveMeta by remember { mutableStateOf("") }
                         var isRunningLive by remember { mutableStateOf(false) }
 
-                        OutlinedTextField(
+                        OutlinedTextField(colors = neonFieldColors(), 
                             value = sampleText,
                             onValueChange = { sampleText = it },
                             minLines = 2,
@@ -507,7 +507,7 @@ fun SettingsScreen(
                         var promptInput by remember(state.customPrompt) { mutableStateOf(state.customPrompt) }
 
                         NeonInputLabel("🧠 System Memory (ชื่อตัวละคร / สรรพนาม / บริบท)")
-                        OutlinedTextField(
+                        OutlinedTextField(colors = neonFieldColors(), 
                             value = memInput,
                             onValueChange = { memInput = it },
                             minLines = 2,
@@ -517,7 +517,7 @@ fun SettingsScreen(
                         )
                         Spacer(Modifier.height(10.dp))
                         NeonInputLabel("🎯 Custom Prompt (คำสั่งแปลซับ)")
-                        OutlinedTextField(
+                        OutlinedTextField(colors = neonFieldColors(), 
                             value = promptInput,
                             onValueChange = { promptInput = it },
                             minLines = 4,
@@ -660,18 +660,18 @@ fun SettingsScreen(
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     NeonInputLabel("ชื่อโปรไฟล์")
-                    OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(colors = neonFieldColors(), value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                     if (!prof.type.equals("gemini", ignoreCase = true)) {
                         NeonInputLabel("Base URL")
-                        OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(colors = neonFieldColors(), value = baseUrl, onValueChange = { baseUrl = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
 
                     NeonInputLabel("Model ID (เช่น qwen/qwen3.8-27b)")
-                    OutlinedTextField(value = model, onValueChange = { model = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(colors = neonFieldColors(), value = model, onValueChange = { model = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                     NeonInputLabel("API Key (ใส่หลายคีย์คั่นด้วย , ได้)")
-                    OutlinedTextField(
+                    OutlinedTextField(colors = neonFieldColors(), 
                         value = apiKey,
                         onValueChange = { apiKey = it },
                         singleLine = true,
@@ -778,7 +778,7 @@ fun SettingsScreen(
             containerColor = BgCard,
             title = { Text("นำเข้าการตั้งค่า (JSON)", color = TxtMain, fontWeight = FontWeight.Bold) },
             text = {
-                OutlinedTextField(
+                OutlinedTextField(colors = neonFieldColors(), 
                     value = importJsonInput,
                     onValueChange = { importJsonInput = it },
                     minLines = 5,
@@ -883,3 +883,11 @@ private fun PipelineBadge(role: String, value: String, color: Color, modifier: M
         }
     }
 }
+
+@Composable
+private fun neonFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = TxtMain, unfocusedTextColor = TxtMain,
+    cursorColor = NeonCyan, focusedBorderColor = NeonCyan,
+    unfocusedBorderColor = BorderDim,
+    focusedContainerColor = BgInput, unfocusedContainerColor = BgInput
+)

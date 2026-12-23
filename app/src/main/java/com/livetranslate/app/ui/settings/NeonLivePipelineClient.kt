@@ -142,7 +142,7 @@ object NeonLivePipelineClient {
 
     private fun callSingle(profile: NeonAiProfile, key: String, sys: String, user: String): String {
         if (profile.type.equals("gemini", ignoreCase = true)) {
-            val model = profile.model.trim().ifEmpty { "gemini-2.5-flash" }
+            val model = profile.model.trim().ifEmpty { "gemini-3.5-flash-lite" }
             val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
             val body = JSONObject().apply {
                 put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
