@@ -9,6 +9,7 @@
 
     <string name="tab_subtitle">Subtitles</string>
     <string name="tab_settings">Settings</string>
+    <string name="tab_cache">Cache</string>
 
     <string name="subtitle_title">Live subtitles</string>
     <string name="subtitle_subtitle">Capture system playback · Gemini Live Translate</string>

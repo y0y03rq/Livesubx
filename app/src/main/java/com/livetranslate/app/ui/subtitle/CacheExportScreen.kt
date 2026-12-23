@@ -60,7 +60,7 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
     fun reload() {
         scope.launch {
             sessions = withContext(Dispatchers.IO) { SessionLibraryRepository.list(context) }
-            if (selectedId !in sessions.map { it.id }) selectedId = sessions.firstOrNull()?.id
+            if (selectedId == null || sessions.none { it.id == selectedId }) selectedId = sessions.firstOrNull()?.id
         }
     }
     LaunchedEffect(Unit) { reload() }

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="tab_cache">แคชซับ</string>
     <string name="subtitle_export_ok">บันทึกลงดาวน์โหลดแล้ว: %1$s</string>
     <string name="subtitle_export_fail">ส่งออกไม่สำเร็จ: %1$s</string>
     <string name="subtitle_export_empty">ไม่มีข้อมูลให้ส่งออก</string>
