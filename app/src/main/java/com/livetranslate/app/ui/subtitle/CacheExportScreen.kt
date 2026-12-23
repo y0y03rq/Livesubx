@@ -1,0 +1,247 @@
+package com.livetranslate.app.ui.subtitle
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.livetranslate.app.util.CachedSession
+import com.livetranslate.app.util.CollisionPolicy
+import com.livetranslate.app.util.ExportContent
+import com.livetranslate.app.util.ExportFileNaming
+import com.livetranslate.app.util.ExportFormat
+import com.livetranslate.app.util.ExportTranslator
+import com.livetranslate.app.util.SessionExport
+import com.livetranslate.app.util.SessionLibraryRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.Text
+
+@Composable
+fun CacheExportScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var sessions by remember { mutableStateOf<List<CachedSession>>(emptyList()) }
+    var selectedId by remember { mutableStateOf<String?>(null) }
+    var search by remember { mutableStateOf("") }
+    var includeOriginal by remember { mutableStateOf(false) }
+    var includeTranslation by remember { mutableStateOf(true) }
+    var prefixesEnabled by remember { mutableStateOf(true) }
+    var collisionPolicy by remember { mutableStateOf(CollisionPolicy.APPEND_NUMBER) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var confirmDeleteId by remember { mutableStateOf<String?>(null) }
+
+    fun reload() {
+        scope.launch {
+            sessions = withContext(Dispatchers.IO) { SessionLibraryRepository.list(context) }
+            if (selectedId !in sessions.map { it.id }) selectedId = sessions.firstOrNull()?.id
+        }
+    }
+    LaunchedEffect(Unit) { reload() }
+
+    val selected = sessions.firstOrNull { it.id == selectedId }
+    val visible = sessions.filter {
+        search.isBlank() || it.title.contains(search, true) ||
+            it.sourceMediaName.contains(search, true)
+    }
+    val baseName = selected?.sourceMediaName?.ifBlank { selected.title }.orEmpty()
+    val targetPreview = selected?.let {
+        ExportFileNaming.fileName(baseName, it.targetLanguageCode, prefixesEnabled = prefixesEnabled)
+    }.orEmpty()
+    val sourcePreview = selected?.let {
+        val base = ExportFileNaming.sanitizeBaseName(baseName)
+        if (prefixesEnabled) "ORIG_$base.srt" else "$base-original.srt"
+    }.orEmpty()
+
+    Column(
+        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Subtitle Cache", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("เก็บแต่ละ Session แยกกัน · ลบ Cache ไม่กระทบไฟล์ที่ Export แล้ว", fontSize = 12.sp)
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { androidx.compose.material3.Text("ค้นหา Session") },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { reload() }) { Text("รีเฟรช") }
+            Button(onClick = { confirmClear = true }, enabled = sessions.isNotEmpty()) { Text("ล้าง Cache ทั้งหมด") }
+        }
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(visible, key = { it.id }) { item ->
+                val active = item.id == selectedId
+                Column(
+                    modifier = Modifier.fillMaxWidth().clickable { selectedId = item.id }
+                        .padding(vertical = 9.dp, horizontal = 10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.title, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                            Text(
+                                "${item.cueCount} cues · ${item.targetLanguageCode.uppercase()} · " +
+                                    java.text.DateFormat.getDateTimeInstance(
+                                        java.text.DateFormat.SHORT, java.text.DateFormat.SHORT,
+                                    ).format(java.util.Date(item.updatedAtMs)),
+                                fontSize = 11.sp,
+                            )
+                            if (item.sourceMediaName.isNotBlank()) Text(item.sourceMediaName, fontSize = 11.sp)
+                        }
+                        if (active) Text("✓")
+                        TextButton(onClick = { confirmDeleteId = item.id }) { androidx.compose.material3.Text("ลบ") }
+                    }
+                }
+            }
+        }
+        if (selected != null) {
+            androidx.compose.material3.HorizontalDivider()
+            Text("Export Manager", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("ชื่อไฟล์ตัวอย่าง", fontSize = 12.sp)
+            Text(if (includeTranslation) targetPreview else "—", fontWeight = FontWeight.Medium)
+            if (includeOriginal) Text(sourcePreview, fontWeight = FontWeight.Medium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = includeTranslation, onCheckedChange = { includeTranslation = it })
+                Text("คำแปล (${selected.targetLanguageCode})")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = includeOriginal, onCheckedChange = { includeOriginal = it })
+                Text("ต้นฉบับ (แยกไฟล์)")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = prefixesEnabled, onCheckedChange = { prefixesEnabled = it })
+                Text("ใช้ Language Prefix")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = { collisionPolicy = CollisionPolicy.APPEND_NUMBER }) {
+                    androidx.compose.material3.Text(if (collisionPolicy == CollisionPolicy.APPEND_NUMBER) "✓ ต่อเลข" else "ต่อเลข")
+                }
+                TextButton(onClick = { collisionPolicy = CollisionPolicy.SKIP }) {
+                    androidx.compose.material3.Text(if (collisionPolicy == CollisionPolicy.SKIP) "✓ ข้าม" else "ข้าม")
+                }
+                TextButton(onClick = { collisionPolicy = CollisionPolicy.REPLACE }) {
+                    androidx.compose.material3.Text(if (collisionPolicy == CollisionPolicy.REPLACE) "✓ แทนที่" else "แทนที่")
+                }
+            }
+            Button(
+                onClick = {
+                    if (!includeOriginal && !includeTranslation) {
+                        status = "เลือกอย่างน้อยหนึ่งภาษา"
+                        return@Button
+                    }
+                    scope.launch {
+                        status = "กำลังส่งออก…"
+                        val result = withContext(Dispatchers.IO) {
+                            val outputs = mutableListOf<Pair<String, String>>()
+                            if (includeTranslation) {
+                                outputs += ExportFileNaming.fileName(
+                                    baseName, selected.targetLanguageCode, prefixesEnabled = prefixesEnabled,
+                                ) to SessionExport.buildSrt(selected.cues, ExportContent.TRANSLATION)
+                            }
+                            if (includeOriginal) {
+                                val name = if (prefixesEnabled) {
+                                    "ORIG_${ExportFileNaming.sanitizeBaseName(baseName)}.srt"
+                                } else {
+                                    "${ExportFileNaming.sanitizeBaseName(baseName)}-original.srt"
+                                }
+                                outputs += name to SessionExport.buildSrt(selected.cues, ExportContent.SOURCE)
+                            }
+                            val existing = ExportTranslator.existingDownloadNames(context)
+                            val saved = mutableListOf<String>()
+                            val skipped = mutableListOf<String>()
+                            var names = existing
+                            for ((requested, body) in outputs) {
+                                val resolved = ExportFileNaming.resolveCollision(requested, names, collisionPolicy)
+                                if (resolved == null) {
+                                    skipped += requested
+                                    continue
+                                }
+                                val write = ExportTranslator.saveToDownloads(
+                                    context, resolved, body, ExportFormat.SRT.mimeType,
+                                    replaceExisting = collisionPolicy == CollisionPolicy.REPLACE,
+                                )
+                                write.getOrThrow()
+                                saved += resolved
+                                names = names + resolved
+                            }
+                            "บันทึก ${saved.size} ไฟล์" +
+                                if (skipped.isNotEmpty()) " · ข้าม ${skipped.size} ไฟล์ที่ชื่อซ้ำ" else ""
+                        }
+                        status = result
+                    }
+                },
+                enabled = includeOriginal || includeTranslation,
+            ) { Text("Export ไปยัง Downloads") }
+            status?.let { Text(it, fontSize = 12.sp) }
+        } else if (sessions.isEmpty()) {
+            Text("ยังไม่มี Session ใน Cache", fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { androidx.compose.material3.Text("ล้าง Cache ทั้งหมด?") },
+            text = { androidx.compose.material3.Text("จะลบเฉพาะข้อมูล Session ภายใน Cache ไม่ลบไฟล์ที่ Export แล้ว") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    scope.launch {
+                        withContext(Dispatchers.IO) { SessionLibraryRepository.clearAll(context) }
+                        selectedId = null
+                        reload()
+                    }
+                }) { androidx.compose.material3.Text("ล้างทั้งหมด") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { androidx.compose.material3.Text("ยกเลิก") } },
+        )
+    }
+    confirmDeleteId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteId = null },
+            title = { androidx.compose.material3.Text("ลบ Session นี้?") },
+            text = { androidx.compose.material3.Text("ไฟล์ Export ที่บันทึกไว้จะไม่ถูกลบ") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDeleteId = null
+                    scope.launch {
+                        withContext(Dispatchers.IO) { SessionLibraryRepository.delete(context, id) }
+                        reload()
+                    }
+                }) { androidx.compose.material3.Text("ลบ") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDeleteId = null }) { androidx.compose.material3.Text("ยกเลิก") } },
+        )
+    }
+}

@@ -1,16 +1,18 @@
 package com.livetranslate.app.util
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import java.io.File
 
+@RunWith(RobolectricTestRunner::class)
 class SessionLibraryRepositoryTest {
-    private fun context(): Context = ApplicationProvider.getApplicationContext()
+    private fun context() = RuntimeEnvironment.getApplication<android.app.Application>()
     private fun clean() {
         File(context().filesDir, "session_library").deleteRecursively()
         File(context().filesDir, "history_cache").deleteRecursively()
@@ -24,7 +26,6 @@ class SessionLibraryRepositoryTest {
             .copy(cues = listOf(SrtCue(1, 100, 1800, "hello", "こんにちは")))
         SessionLibraryRepository.save(context(), first)
         SessionLibraryRepository.save(context(), second)
-
         val records = SessionLibraryRepository.list(context())
         assertEquals(2, records.size)
         assertEquals(setOf(first.id, second.id), records.map { it.id }.toSet())
