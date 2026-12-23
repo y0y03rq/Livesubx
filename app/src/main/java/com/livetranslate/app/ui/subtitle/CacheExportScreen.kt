@@ -305,7 +305,7 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
                     }
                 },
                 enabled = includeOriginal || includeTranslation,
-            ) { Text("Export ไปยัง Downloads") }
+            ) { Text(if (exportTreeUri == null) "Export ไปยัง Downloads" else "Export ไปยัง $exportFolderLabel") }
             status?.let { Text(it, fontSize = 12.sp) }
         } else if (sessions.isEmpty()) {
             Text("ยังไม่มี Session ใน Cache", fontSize = 13.sp)

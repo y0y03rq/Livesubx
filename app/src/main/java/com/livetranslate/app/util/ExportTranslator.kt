@@ -158,33 +158,50 @@ object ExportTranslator {
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 val resolver = context.contentResolver
-                if (replaceExisting) {
-                    resolver.query(
-                        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                        arrayOf(android.provider.BaseColumns._ID),
-                        "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=?",
-                        arrayOf(fileName, "${Environment.DIRECTORY_DOWNLOADS}/"),
-                        null,
-                    )?.use { cursor ->
-                        val idColumn = cursor.getColumnIndex(android.provider.BaseColumns._ID)
-                        while (cursor.moveToNext()) {
-                            if (idColumn >= 0) {
-                                val id = cursor.getLong(idColumn)
-                                resolver.delete(
-                                    android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id),
-                                    null, null,
-                                )
-                            }
-                        }
+                val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=?"
+                val selectionArgs = arrayOf(fileName, "${Environment.DIRECTORY_DOWNLOADS}/")
+                val previousUris = mutableListOf<Uri>()
+                resolver.query(
+                    collection,
+                    arrayOf(android.provider.BaseColumns._ID),
+                    selection,
+                    selectionArgs,
+                    null,
+                )?.use { cursor ->
+                    val idColumn = cursor.getColumnIndex(android.provider.BaseColumns._ID)
+                    while (cursor.moveToNext()) {
+                        if (idColumn >= 0) previousUris += android.content.ContentUris.withAppendedId(
+                            collection, cursor.getLong(idColumn),
+                        )
                     }
                 }
-                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (previousUris.isNotEmpty() && !replaceExisting) error("File already exists: $fileName")
+
+                // Write a pending temporary row first. The old download remains intact
+                // until the new bytes are fully written and the final name is published.
+                val tempName = ".$fileName.tmp-${java.util.UUID.randomUUID()}"
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, tempName)
+                val uri = resolver.insert(collection, values)
                     ?: error(AppStrings.get(R.string.export_error_create))
-                resolver.openOutputStream(uri)?.use { it.write(bytes) }
-                    ?: error(AppStrings.get(R.string.export_error_write))
-                values.clear()
-                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
+                try {
+                    resolver.openOutputStream(uri, "w")?.use { stream ->
+                        stream.write(bytes)
+                        stream.flush()
+                    } ?: error(AppStrings.get(R.string.export_error_write))
+
+                    val publish = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    if (resolver.update(uri, publish, null, null) <= 0) {
+                        error("Could not finalize export file")
+                    }
+                    previousUris.forEach { oldUri -> runCatching { resolver.delete(oldUri, null, null) } }
+                } catch (failure: Throwable) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw failure
+                }
                 "Download/$fileName"
             } else {
                 @Suppress("DEPRECATION")
@@ -192,7 +209,20 @@ object ExportTranslator {
                 if (!dir.exists()) dir.mkdirs()
                 val file = File(dir, fileName)
                 if (file.exists() && !replaceExisting) error("File already exists: $fileName")
-                FileOutputStream(file).use { it.write(bytes); it.fd.sync() }
+                val suffix = java.util.UUID.randomUUID().toString()
+                val temp = File(dir, ".$fileName.tmp-$suffix")
+                val backup = File(dir, ".$fileName.bak-$suffix")
+                try {
+                    FileOutputStream(temp).use { it.write(bytes); it.fd.sync() }
+                    if (file.exists() && !file.renameTo(backup)) error("Could not preserve existing export file")
+                    if (!temp.renameTo(file)) {
+                        if (backup.exists()) backup.renameTo(file)
+                        error("Could not finalize export file")
+                    }
+                    backup.delete()
+                } finally {
+                    temp.delete()
+                }
                 file.absolutePath
             }
         }
