@@ -97,6 +97,32 @@ class SessionLibraryRepositoryTest {
         assertFalse(temp.exists())
     }
 
+
+    @Test fun restoreSelectedSessionReplacesLatestExportCache() {
+        clean()
+        val first = listOf(SrtCue(1, 0, 1200, "old", "เก่า"))
+        val restored = listOf(SrtCue(1, 100, 1500, "source one", "คำแปลหนึ่ง"), SrtCue(2, 1600, 2800, "source two", "คำแปลสอง"))
+        SrtExporter.restore(context(), first)
+        assertEquals("old", SrtExporter.loadCache(context()).single().sourceText)
+        SrtExporter.restore(context(), restored)
+        assertEquals(2, SrtExporter.loadCache(context()).size)
+        assertEquals("source one", SrtExporter.loadCache(context()).first().sourceText)
+        assertEquals("คำแปลสอง", SrtExporter.loadCache(context()).last().translatedText)
+    }
+
+    @Test fun zipContainsOriginalAndTranslationTracks() {
+        val bytes = SessionExport.buildZip(listOf(SrtCue(1, 0, 1000, "hello", "สวัสดี")))
+        val entries = mutableSetOf<String>()
+        java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                entries += entry.name
+                zip.closeEntry()
+            }
+        }
+        assertEquals(setOf("original.srt", "translation.srt", "manifest.txt"), entries)
+    }
+
     @Test fun migratesLegacyCacheWithoutRemovingIt() {
         clean()
         SrtExporter.startSession()

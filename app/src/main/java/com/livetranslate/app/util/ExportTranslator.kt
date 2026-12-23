@@ -67,6 +67,98 @@ object ExportTranslator {
      * Write to public Downloads. Returns display path or content URI string.
      */
 
+
+    fun saveBytesToTree(
+        context: Context, treeUri: Uri, fileName: String, bytes: ByteArray,
+        mimeType: String, replaceExisting: Boolean = false,
+    ): Result<String> = runCatching {
+        require(fileName.isNotBlank() && !fileName.contains('/') && !fileName.contains(92.toChar()))
+        val directory = DocumentFile.fromTreeUri(context, treeUri) ?: error("Selected folder is unavailable")
+        require(directory.canWrite()) { "Selected folder is read-only" }
+        val previous = directory.findFile(fileName)
+        if (previous != null && !replaceExisting) error("File already exists: $fileName")
+        val suffix = java.util.UUID.randomUUID().toString()
+        val temp = directory.createFile(mimeType, ".$fileName.tmp-$suffix") ?: error("Could not create temporary export file")
+        var backup: DocumentFile? = null
+        var finalized = false
+        try {
+            context.contentResolver.openOutputStream(temp.uri, "wt")?.use { it.write(bytes); it.flush() }
+                ?: error("Could not write export file")
+            if (previous != null) {
+                val backupName = "$fileName.bak-$suffix"
+                if (!previous.renameTo(backupName)) error("Could not preserve existing export file")
+                backup = directory.findFile(backupName) ?: error("Export backup disappeared")
+            }
+            if (!temp.renameTo(fileName)) error("Could not finalize ZIP file")
+            finalized = true
+            backup?.delete()
+        } catch (failure: Throwable) {
+            backup?.let { old -> runCatching { directory.findFile(fileName)?.delete(); old.renameTo(fileName) } }
+            throw failure
+        } finally {
+            if (!finalized) temp.delete()
+        }
+        "${directory.name ?: "Selected folder"}/$fileName"
+    }
+
+    fun saveBytesToDownloads(
+        context: Context, fileName: String, bytes: ByteArray,
+        mimeType: String = "application/zip", replaceExisting: Boolean = false,
+    ): Result<String> = runCatching {
+        require(fileName.isNotBlank() && !fileName.contains('/') && !fileName.contains(92.toChar()))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=?"
+            val args = arrayOf(fileName, "${Environment.DIRECTORY_DOWNLOADS}/")
+            val oldUris = mutableListOf<Uri>()
+            resolver.query(collection, arrayOf(android.provider.BaseColumns._ID), selection, args, null)?.use { cursor ->
+                val col = cursor.getColumnIndex(android.provider.BaseColumns._ID)
+                while (cursor.moveToNext()) if (col >= 0) oldUris += android.content.ContentUris.withAppendedId(collection, cursor.getLong(col))
+            }
+            if (oldUris.isNotEmpty() && !replaceExisting) error("File already exists: $fileName")
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, ".$fileName.tmp-${java.util.UUID.randomUUID()}")
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(collection, values) ?: error("Could not create ZIP export")
+            try {
+                resolver.openOutputStream(uri, "w")?.use { it.write(bytes); it.flush() } ?: error("Could not write ZIP export")
+                val publish = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                if (resolver.update(uri, publish, null, null) <= 0) error("Could not publish ZIP export")
+                oldUris.forEach { old -> runCatching { resolver.delete(old, null, null) } }
+            } catch (failure: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw failure
+            }
+            "Download/$fileName"
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (!dir.exists()) dir.mkdirs()
+            val target = File(dir, fileName)
+            if (target.exists() && !replaceExisting) error("File already exists: $fileName")
+            val suffix = java.util.UUID.randomUUID().toString()
+            val temp = File(dir, ".$fileName.tmp-$suffix")
+            val backup = File(dir, ".$fileName.bak-$suffix")
+            try {
+                FileOutputStream(temp).use { it.write(bytes); it.fd.sync() }
+                if (target.exists() && !target.renameTo(backup)) error("Could not preserve existing ZIP")
+                if (!temp.renameTo(target)) {
+                    if (backup.exists()) backup.renameTo(target)
+                    error("Could not finalize ZIP export")
+                }
+                backup.delete()
+            } finally { temp.delete() }
+            target.absolutePath
+        }
+    }
+
     fun existingTreeNames(context: Context, treeUri: Uri): Set<String> = runCatching {
         DocumentFile.fromTreeUri(context, treeUri)?.listFiles()
             ?.mapNotNull { it.name }?.toSet().orEmpty()
@@ -89,6 +181,7 @@ object ExportTranslator {
         val created = directory.createFile(mimeType, "$fileName.tmp-$suffix")
             ?: error("Could not create temporary export file")
         var backup: DocumentFile? = null
+        var finalized = false
         try {
             context.contentResolver.openOutputStream(created.uri, "wt")?.use { stream ->
                 stream.write(content.toByteArray(Charsets.UTF_8))
@@ -102,6 +195,7 @@ object ExportTranslator {
                     ?: error("Existing export backup disappeared")
             }
             if (!created.renameTo(fileName)) error("Could not finalize export file")
+            finalized = true
             backup?.delete()
         } catch (failure: Throwable) {
             backup?.let { old ->
@@ -112,7 +206,7 @@ object ExportTranslator {
             }
             throw failure
         } finally {
-            created.delete()
+            if (!finalized) created.delete()
         }
         "${directory.name ?: "Selected folder"}/$fileName"
     }

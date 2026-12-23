@@ -64,6 +64,7 @@ object SessionLibraryRepository {
     )
 
     /** Atomic per-session persistence. A failed write leaves the previous valid record untouched. */
+    @Synchronized
     fun save(context: Context, session: CachedSession): CachedSession {
         require(session.id.matches(Regex("[A-Za-z0-9_-]{1,80}"))) { "Invalid session id" }
         require(session.cues.all { it.startMs >= 0 && it.endMs > it.startMs }) { "Invalid cue timestamps" }
@@ -244,6 +245,26 @@ object SessionLibraryRepository {
     }
 
 
+
+    /** Import a previously exported session JSON selected through Android's SAF picker. */
+    fun importFromUri(context: Context, uri: Uri): CachedSession {
+        val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            ?: error("ไม่สามารถอ่านไฟล์ Cache ที่เลือกได้")
+        val imported = decode(raw)
+        val safeSession = if (get(context, imported.id) != null) {
+            imported.copy(id = UUID.randomUUID().toString(), title = "Imported - ${imported.title}")
+        } else imported
+        return save(context, safeSession)
+    }
+
+    /** Restore a saved session into the latest-session export buffer; audio capture is not restarted. */
+    fun restoreToLatest(context: Context, id: String): CachedSession? {
+        val session = get(context, id) ?: return null
+        SrtExporter.restore(context, session.cues)
+        setActiveSessionId(context, session.id)
+        return session
+    }
+
     fun setActiveSessionId(context: Context, id: String?) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("active_session_id", id)
@@ -308,6 +329,7 @@ object SessionLibraryRepository {
         val temp = dir.createFile("application/json", "$id.json.tmp-$suffix")
             ?: error("Could not create temporary SAF cache")
         var backup: DocumentFile? = null
+        var finalized = false
         try {
             context.contentResolver.openOutputStream(temp.uri, "wt")?.use { stream ->
                 stream.write(raw.toByteArray(Charsets.UTF_8))
@@ -322,6 +344,7 @@ object SessionLibraryRepository {
                     ?: error("Previous SAF cache backup disappeared")
             }
             if (!temp.renameTo("$id.json")) error("Could not finalize SAF cache")
+            finalized = true
             backup?.delete()
         } catch (failure: Throwable) {
             backup?.let { old ->
@@ -332,7 +355,7 @@ object SessionLibraryRepository {
             }
             throw failure
         } finally {
-            temp.delete()
+            if (!finalized) temp.delete()
         }
     }
 

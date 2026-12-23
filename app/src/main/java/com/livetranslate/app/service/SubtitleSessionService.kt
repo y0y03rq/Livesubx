@@ -93,6 +93,8 @@ class SubtitleSessionService : Service() {
     private val recognitionHandler = Handler(Looper.getMainLooper())
     private val translationMutex = Mutex()
     private val cachePersistenceMutex = Mutex()
+    private val cacheWriteGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    private val latestPersistedCacheGeneration = java.util.concurrent.atomic.AtomicLong(0L)
     private var cachedSession: com.livetranslate.app.util.CachedSession? = null
     private val flashTranslationClient = GeminiFlashTranslationClient()
     private val groqTranslationClient = GroqTranslationClient()
@@ -1584,6 +1586,8 @@ class SubtitleSessionService : Service() {
     private fun persistSessionCache(complete: Boolean, waitForWrite: Boolean = false) {
         if (!currentSettings.cacheSessionSubtitles) return
         val current = cachedSession ?: return
+        // Allocate before dispatching to IO so an older snapshot cannot win a scheduling race.
+        val generation = cacheWriteGeneration.incrementAndGet()
         val snapshot = current.copy(
             cues = com.livetranslate.app.util.SrtExporter.snapshot(),
             fullSource = fullInput.toString(),
@@ -1592,8 +1596,10 @@ class SubtitleSessionService : Service() {
         )
         val write: suspend () -> Unit = {
             cachePersistenceMutex.withLock {
+                if (generation < latestPersistedCacheGeneration.get()) return@withLock
                 runCatching {
                     com.livetranslate.app.util.SessionLibraryRepository.save(applicationContext, snapshot)
+                    latestPersistedCacheGeneration.set(generation)
                 }.onFailure { Log.e(TAG, "session cache save failed", it) }
             }
         }
@@ -1665,6 +1671,13 @@ class SubtitleSessionService : Service() {
 
     override fun onDestroy() {
         diag("session", "onDestroy")
+        // Last-chance write for destruction paths that did not pass through stopEverything().
+        if (!stopping && currentSettings.cacheSessionSubtitles) {
+            flushPreview()
+            persistSessionCache(complete = true, waitForWrite = true)
+            com.livetranslate.app.util.SrtExporter.persist(applicationContext)
+            com.livetranslate.app.util.SessionHistoryCache.flushToDisk(applicationContext)
+        }
         releaseJapaneseSpeechRecognition()
         mediaCapturer?.stop()
         micCapturer?.stop()

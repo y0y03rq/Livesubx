@@ -72,6 +72,17 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
             if (selectedId == null || sessions.none { it.id == selectedId }) selectedId = sessions.firstOrNull()?.id
         }
     }
+    val cacheImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            scope.launch {
+                status = "กำลังนำเข้า Cache…"
+                val result = runCatching { withContext(Dispatchers.IO) { SessionLibraryRepository.importFromUri(context, uri) } }
+                status = result.fold({ "นำเข้า Session แล้ว: ${it.title}" }, { "นำเข้าไม่สำเร็จ: ${it.message.orEmpty()}" })
+                reload()
+            }
+        }
+    }
     val exportFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching {
@@ -164,6 +175,7 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
                 }
             }) { Text("ซ่อม Cache") }
             Button(onClick = { reload() }) { Text("รีเฟรช") }
+            Button(onClick = { cacheImportPicker.launch(arrayOf("application/json", "text/json", "*/*")) }) { Text("นำเข้า Cache") }
             Button(onClick = { confirmClear = true }, enabled = sessions.isNotEmpty()) { Text("ล้าง Cache ทั้งหมด") }
         }
         LazyColumn(
@@ -196,6 +208,19 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
         }
         if (selected != null) {
             androidx.compose.material3.HorizontalDivider()
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Session ที่เลือก", fontWeight = FontWeight.Bold)
+                    Text("กู้คืนไปยัง Cache ล่าสุดสำหรับดู/Export · ไม่ได้เริ่มจับเสียงใหม่", fontSize = 11.sp)
+                }
+                Button(onClick = {
+                    scope.launch {
+                        val restored = withContext(Dispatchers.IO) { SessionLibraryRepository.restoreToLatest(context, selected.id) }
+                        status = if (restored != null) "กู้คืน Session ล่าสุดแล้ว: ${restored.title}" else "ไม่พบ Session ที่ต้องการกู้คืน"
+                    }
+                }) { Text("กู้คืน Session") }
+            }
             Text("Export Manager", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             OutlinedTextField(
                 value = sourceNameInput,
@@ -315,6 +340,28 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
                 },
                 enabled = includeOriginal || includeTranslation,
             ) { Text(if (exportTreeUri == null) "Export ไปยัง Downloads" else "Export ไปยัง $exportFolderLabel") }
+
+            Button(
+                onClick = {
+                    scope.launch {
+                        status = "กำลังสร้าง ZIP ต้นฉบับ + คำแปล…"
+                        val result = runCatching { withContext(Dispatchers.IO) {
+                            val bytes = SessionExport.buildZip(selected.cues)
+                            val requested = "${ExportFileNaming.sanitizeBaseName(baseName)}-Livesubx.zip"
+                            val existing = exportTreeUri?.let { ExportTranslator.existingTreeNames(context, it) }
+                                ?: ExportTranslator.existingDownloadNames(context)
+                            val resolved = ExportFileNaming.resolveCollision(requested, existing, collisionPolicy)
+                                ?: error("ข้ามไฟล์ ZIP เพราะชื่อซ้ำ")
+                            val write = exportTreeUri?.let { tree ->
+                                ExportTranslator.saveBytesToTree(context, tree, resolved, bytes, "application/zip", collisionPolicy == CollisionPolicy.REPLACE)
+                            } ?: ExportTranslator.saveBytesToDownloads(context, resolved, bytes, "application/zip", collisionPolicy == CollisionPolicy.REPLACE)
+                            write.getOrThrow()
+                        } }
+                        status = result.fold({ "สร้าง ZIP สำเร็จ: $it" }, { "สร้าง ZIP ไม่สำเร็จ: ${it.message.orEmpty()}" })
+                    }
+                },
+                enabled = selected.cues.isNotEmpty(),
+            ) { Text("Export ZIP · Original + Translation") }
             status?.let { Text(it, fontSize = 12.sp) }
         } else if (sessions.isEmpty()) {
             Text("ยังไม่มี Session ใน Cache", fontSize = 13.sp)

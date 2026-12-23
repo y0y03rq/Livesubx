@@ -4,6 +4,9 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Locale
 
 data class SrtCue(
@@ -65,10 +68,30 @@ object SrtExporter {
                 )
             }
             val root = JSONObject().put("savedAt", System.currentTimeMillis()).put("cues", arr)
-            cacheFile(context).writeText(root.toString())
+            val target = cacheFile(context)
+            val temp = File(target.parentFile, "${target.name}.tmp")
+            FileOutputStream(temp).use { stream ->
+                stream.write(root.toString().toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            try {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
             true
         }.getOrDefault(false)
     }
+    /** Replace the in-memory/export cache with a selected saved session. */
+    fun restore(context: Context, restoredCues: List<SrtCue>) {
+        synchronized(lock) {
+            cues.clear()
+            cues.addAll(restoredCues.mapIndexed { index, cue -> cue.copy(index = index + 1) })
+            sessionStartMs = System.currentTimeMillis() - (cues.firstOrNull()?.startMs ?: 0L)
+        }
+        persist(context)
+    }
+
     fun cachedInfo(context: Context): CacheInfo? {
         val file = cacheFile(context)
         if (!file.exists()) return null
