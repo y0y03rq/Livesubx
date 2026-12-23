@@ -64,9 +64,39 @@ object ExportTranslator {
     /**
      * Write to public Downloads. Returns display path or content URI string.
      */
-    fun saveToDownloads(context: Context, fileName: String, content: String, mimeType: String = "text/markdown"): Result<String> {
+    fun existingDownloadNames(context: Context): Set<String> = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val names = linkedSetOf<String>()
+            context.contentResolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                "${MediaStore.MediaColumns.RELATIVE_PATH}=?",
+                arrayOf("${Environment.DIRECTORY_DOWNLOADS}/"),
+                null,
+            )?.use { cursor ->
+                val column = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                while (cursor.moveToNext()) if (column >= 0) names += cursor.getString(column)
+            }
+            names
+        } else {
+            @Suppress("DEPRECATION")
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
+                .listFiles().orEmpty().map { it.name }.toSet()
+        }
+    }.getOrDefault(emptySet())
+
+    fun saveToDownloads(
+        context: Context,
+        fileName: String,
+        content: String,
+        mimeType: String = "text/markdown",
+        replaceExisting: Boolean = false,
+    ): Result<String> {
         return runCatching {
             val bytes = content.toByteArray(Charsets.UTF_8)
+            require(fileName.isNotBlank() && !fileName.contains('/') && !fileName.contains(92.toChar())) {
+                "Invalid export filename"
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
@@ -75,6 +105,26 @@ object ExportTranslator {
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 val resolver = context.contentResolver
+                if (replaceExisting) {
+                    resolver.query(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        arrayOf(android.provider.BaseColumns._ID),
+                        "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=?",
+                        arrayOf(fileName, "${Environment.DIRECTORY_DOWNLOADS}/"),
+                        null,
+                    )?.use { cursor ->
+                        val idColumn = cursor.getColumnIndex(android.provider.BaseColumns._ID)
+                        while (cursor.moveToNext()) {
+                            if (idColumn >= 0) {
+                                val id = cursor.getLong(idColumn)
+                                resolver.delete(
+                                    android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id),
+                                    null, null,
+                                )
+                            }
+                        }
+                    }
+                }
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                     ?: error(AppStrings.get(R.string.export_error_create))
                 resolver.openOutputStream(uri)?.use { it.write(bytes) }
@@ -88,7 +138,8 @@ object ExportTranslator {
                 val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 if (!dir.exists()) dir.mkdirs()
                 val file = File(dir, fileName)
-                FileOutputStream(file).use { it.write(bytes) }
+                if (file.exists() && !replaceExisting) error("File already exists: $fileName")
+                FileOutputStream(file).use { it.write(bytes); it.fd.sync() }
                 file.absolutePath
             }
         }

@@ -5,6 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 data class CachedSession(
@@ -61,13 +63,15 @@ object SessionLibraryRepository {
             stream.write(bytes)
             stream.fd.sync()
         }
-        if (target.exists() && !target.delete()) {
-            temp.delete()
-            error("Could not replace previous session")
-        }
-        if (!temp.renameTo(target)) {
-            temp.delete()
-            error("Could not commit session cache")
+        try {
+            Files.move(
+                temp.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
         return updated
     }
