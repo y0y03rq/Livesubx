@@ -7,7 +7,7 @@ enum class CollisionPolicy { REPLACE, SKIP, APPEND_NUMBER }
 object ExportFileNaming {
     private val defaultPrefixes = mapOf(
         "th" to "TH", "ja" to "JP", "en" to "EN", "zh" to "ZH",
-        "zh-CN" to "ZH", "zh-TW" to "ZH", "ko" to "KO",
+        "zh-CN" to "ZH", "zh-TW" to "ZH", "ko" to "KO", "ja-JP" to "JP", "ko-KR" to "KO",
     )
 
     fun sanitizeBaseName(sourceName: String): String {
@@ -24,6 +24,7 @@ object ExportFileNaming {
         val key = languageCode.trim()
         val configured = customPrefixes[key] ?: customPrefixes[key.lowercase(Locale.ROOT)]
         val value = configured ?: defaultPrefixes[key] ?: defaultPrefixes[key.lowercase(Locale.ROOT)]
+            ?: key.take(2).takeIf { it.matches(Regex("[A-Za-z]{2}")) }
         return value?.uppercase(Locale.ROOT)?.replace(Regex("[^A-Z0-9_-]"), "")?.takeIf { it.isNotBlank() }
     }
 

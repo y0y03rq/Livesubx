@@ -16,6 +16,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -60,6 +61,22 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
     var confirmClear by remember { mutableStateOf(false) }
     var confirmDeleteId by remember { mutableStateOf<String?>(null) }
     var storageLabel by remember { mutableStateOf(SessionLibraryRepository.storageFolderName(context) ?: "พื้นที่ส่วนตัวของแอป") }
+    var exportTreeUri by remember { mutableStateOf(context.getSharedPreferences("export_storage", 0).getString("tree_uri", null)?.let(Uri::parse)) }
+    var exportFolderLabel by remember { mutableStateOf(exportTreeUri?.let { androidx.documentfile.provider.DocumentFile.fromTreeUri(context, it)?.name } ?: "Downloads") }
+    var sourceNameInput by remember { mutableStateOf("") }
+    var activityExpanded by remember { mutableStateOf(false) }
+    val exportFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+                exportTreeUri = uri
+                context.getSharedPreferences("export_storage", 0).edit().putString("tree_uri", uri.toString()).apply()
+                exportFolderLabel = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, uri)?.name ?: "Selected folder"
+            }.onFailure { status = "เลือกโฟลเดอร์ส่งออกไม่สำเร็จ: ${it.message}" }
+        }
+    }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching {
@@ -87,7 +104,10 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
         search.isBlank() || it.title.contains(search, true) ||
             it.sourceMediaName.contains(search, true)
     }
-    val baseName = selected?.sourceMediaName?.ifBlank { selected.title }.orEmpty()
+    LaunchedEffect(selected?.id) {
+        sourceNameInput = selected?.sourceMediaName?.ifBlank { selected.title }.orEmpty()
+    }
+    val baseName = sourceNameInput.ifBlank { selected?.sourceMediaName?.ifBlank { selected.title }.orEmpty() }
     val targetPreview = selected?.let {
         ExportFileNaming.fileName(baseName, it.targetLanguageCode, prefixesEnabled = prefixesEnabled)
     }.orEmpty()
@@ -118,6 +138,15 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
             singleLine = true,
             label = { androidx.compose.material3.Text("ค้นหา Session") },
         )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Cache Activity · Saved · ${sessions.size} sessions", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (activityExpanded) Text("บันทึกอัตโนมัติทุก 5 cues และเมื่อหยุด Session · มี internal fallback", fontSize = 11.sp)
+            }
+            TextButton(onClick = { activityExpanded = !activityExpanded }) {
+                androidx.compose.material3.Text(if (activityExpanded) "ย่อ" else "รายละเอียด")
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { reload() }) { Text("รีเฟรช") }
             Button(onClick = { confirmClear = true }, enabled = sessions.isNotEmpty()) { Text("ล้าง Cache ทั้งหมด") }
@@ -153,6 +182,27 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
         if (selected != null) {
             androidx.compose.material3.HorizontalDivider()
             Text("Export Manager", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            OutlinedTextField(
+                value = sourceNameInput,
+                onValueChange = { sourceNameInput = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { androidx.compose.material3.Text("ชื่อสื่อต้นฉบับสำหรับตั้งชื่อไฟล์") },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            SessionLibraryRepository.save(context, selected.copy(sourceMediaName = sourceNameInput.trim()))
+                        }
+                        reload()
+                    }
+                }) { Text("บันทึกชื่อ") }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("ปลายทาง: $exportFolderLabel", fontSize = 11.sp)
+                }
+                Button(onClick = { exportFolderPicker.launch(exportTreeUri) }) { Text("เลือกโฟลเดอร์ส่งออก") }
+            }
             Text("ชื่อไฟล์ตัวอย่าง", fontSize = 12.sp)
             Text(if (includeTranslation) targetPreview else "—", fontWeight = FontWeight.Medium)
             if (includeOriginal) Text(sourcePreview, fontWeight = FontWeight.Medium)
@@ -202,7 +252,7 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
                                 }
                                 outputs += name to SessionExport.buildSrt(selected.cues, ExportContent.SOURCE)
                             }
-                            val existing = ExportTranslator.existingDownloadNames(context)
+                            val existing = exportTreeUri?.let { ExportTranslator.existingTreeNames(context, it) } ?: ExportTranslator.existingDownloadNames(context)
                             val saved = mutableListOf<String>()
                             val skipped = mutableListOf<String>()
                             var names = existing
@@ -212,7 +262,16 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
                                     skipped += requested
                                     continue
                                 }
-                                val write = ExportTranslator.saveToDownloads(
+                                if (body.isBlank()) {
+                                    skipped += resolved
+                                    continue
+                                }
+                                val write = exportTreeUri?.let { treeUri ->
+                                    ExportTranslator.saveToTree(
+                                        context, treeUri, resolved, body, ExportFormat.SRT.mimeType,
+                                        replaceExisting = collisionPolicy == CollisionPolicy.REPLACE,
+                                    )
+                                } ?: ExportTranslator.saveToDownloads(
                                     context, resolved, body, ExportFormat.SRT.mimeType,
                                     replaceExisting = collisionPolicy == CollisionPolicy.REPLACE,
                                 )

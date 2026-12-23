@@ -2,6 +2,8 @@ package com.livetranslate.app.util
 
 import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -64,6 +66,41 @@ object ExportTranslator {
     /**
      * Write to public Downloads. Returns display path or content URI string.
      */
+
+    fun existingTreeNames(context: Context, treeUri: Uri): Set<String> = runCatching {
+        DocumentFile.fromTreeUri(context, treeUri)?.listFiles()
+            ?.mapNotNull { it.name }?.toSet().orEmpty()
+    }.getOrDefault(emptySet())
+
+    fun saveToTree(
+        context: Context,
+        treeUri: Uri,
+        fileName: String,
+        content: String,
+        mimeType: String,
+        replaceExisting: Boolean = false,
+    ): Result<String> = runCatching {
+        require(fileName.isNotBlank() && !fileName.contains('/') && !fileName.contains(92.toChar()))
+        val directory = DocumentFile.fromTreeUri(context, treeUri) ?: error("Selected folder is unavailable")
+        require(directory.canWrite()) { "Selected folder is read-only" }
+        val previous = directory.findFile(fileName)
+        if (previous != null) {
+            if (!replaceExisting) error("File already exists: $fileName")
+            if (!previous.delete()) error("Could not replace existing file: $fileName")
+        }
+        val created = directory.createFile(mimeType, fileName) ?: error("Could not create export file")
+        try {
+            context.contentResolver.openOutputStream(created.uri, "wt")?.use { stream ->
+                stream.write(content.toByteArray(Charsets.UTF_8))
+                stream.flush()
+            } ?: error("Could not write export file")
+        } catch (t: Throwable) {
+            created.delete()
+            throw t
+        }
+        "${directory.name ?: "Selected folder"}/$fileName"
+    }
+
     fun existingDownloadNames(context: Context): Set<String> = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val names = linkedSetOf<String>()
