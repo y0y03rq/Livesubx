@@ -263,11 +263,19 @@ fun SubtitleScreen(
             }
 
             if (!canDrawOverlays) {
-                Text(
-                    text = "⚠ ต้องเปิดสิทธิ์แสดงทับแอปอื่น (Overlay) ก่อนเริ่มใช้งาน",
-                    fontSize = 12.sp,
-                    color = Booth.Warning,
-                )
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                Box(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(Booth.Warning.copy(alpha = 0.16f))
+                        .border(1.dp, Booth.Warning, RoundedCornerShape(12.dp))
+                        .clickable {
+                            ctx.startActivity(android.content.Intent(
+                                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:${ctx.packageName}")
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }.padding(12.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("🔓 แตะที่นี่เพื่อเปิดสิทธิ์ Overlay", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Booth.Warning) }
             }
         }
 
