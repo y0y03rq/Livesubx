@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * Legacy single-key preferences are migrated lazily and kept in sync for compatibility.
  */
 class ApiKeyStore(context: Context) {
+    private val neonAppCtx = context.applicationContext
     private val prefs: SharedPreferences = createPrefs(context.applicationContext)
     private val rotateIndex = AtomicInteger(0)
     private val groqRotateIndex = AtomicInteger(0)
@@ -51,7 +52,7 @@ class ApiKeyStore(context: Context) {
     fun hasGroqApiKey(): Boolean = getGroqApiKeys().isNotEmpty()
 
     /** Custom OpenAI-compatible provider credential; stored in encrypted preferences. */
-    fun getCustomApiKey(): String = prefs.getString(KEY_CUSTOM_API, "").orEmpty().trim()
+    fun getCustomApiKey(): String = (prefs.getString(KEY_CUSTOM_API, "")?.takeIf { it.isNotBlank() } ?: com.livetranslate.app.ui.settings.NeonKeyBridge.getKey(neonAppCtx, KEY_CUSTOM_API.toString())).orEmpty().trim()
 
     fun setCustomApiKey(value: String) {
         prefs.edit().putString(KEY_CUSTOM_API, value.trim()).apply()
@@ -60,7 +61,7 @@ class ApiKeyStore(context: Context) {
     fun hasCustomApiKey(): Boolean = getCustomApiKey().isNotBlank()
 
     fun getModelApiKey(modelId: String): String {
-        val direct = prefs.getString("model_key_$modelId", "").orEmpty().trim()
+        val direct = (prefs.getString("model_key_$modelId", "")?.takeIf { it.isNotBlank() } ?: com.livetranslate.app.ui.settings.NeonKeyBridge.getKey(neonAppCtx, "model_key_$modelId".toString())).orEmpty().trim()
         if (direct.isNotEmpty()) return direct
         return when {
             modelId.contains("gemini", ignoreCase = true) -> getApiKey()
@@ -82,7 +83,7 @@ class ApiKeyStore(context: Context) {
 
     fun exportAllModelKeys(modelIds: List<String>): Map<String, String> =
         modelIds.mapNotNull { id ->
-            val k = prefs.getString("model_key_$id", "").orEmpty().trim()
+            val k = (prefs.getString("model_key_$id", "")?.takeIf { it.isNotBlank() } ?: com.livetranslate.app.ui.settings.NeonKeyBridge.getKey(neonAppCtx, "model_key_$id".toString())).orEmpty().trim()
             if (k.isNotEmpty()) id to k else null
         }.toMap()
 
@@ -164,7 +165,7 @@ class ApiKeyStore(context: Context) {
             }.getOrDefault(emptyList())
             if (parsed.isNotEmpty()) return parsed
         }
-        val legacy = prefs.getString(legacyKey, "").orEmpty().trim()
+        val legacy = (prefs.getString(legacyKey, "")?.takeIf { it.isNotBlank() } ?: com.livetranslate.app.ui.settings.NeonKeyBridge.getKey(neonAppCtx, legacyKey.toString())).orEmpty().trim()
         if (legacy.isNotEmpty()) {
             val migrated = listOf(legacy)
             writeKeyList(listKey, legacyKey, migrated)
