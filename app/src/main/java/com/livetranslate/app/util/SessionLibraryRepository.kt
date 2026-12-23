@@ -1,6 +1,8 @@
 package com.livetranslate.app.util
 
 import android.content.Context
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -29,6 +31,9 @@ object SessionLibraryRepository {
     private const val VERSION = 1
     private const val DIRECTORY = "session_library"
     private const val LEGACY_ID = "legacy-last-session"
+    private const val PREFS = "session_cache_storage"
+    private const val TREE_URI = "tree_uri"
+    private const val EXTERNAL_DIRECTORY = "Livesubx Cache"
 
     private fun directory(context: Context): File =
         File(context.filesDir, DIRECTORY).apply { mkdirs() }
@@ -73,32 +78,46 @@ object SessionLibraryRepository {
         } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
             Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
+        runCatching { writeExternal(context, updated.id, encode(updated)) }
         return updated
     }
 
     fun list(context: Context): List<CachedSession> {
         migrateLegacy(context)
-        return directory(context).listFiles()
+        val local = directory(context).listFiles()
             .orEmpty()
             .filter { it.isFile && it.extension == "json" }
             .mapNotNull { file -> runCatching { decode(file.readText()) }.getOrNull() }
-            .sortedByDescending { it.updatedAtMs }
+        val external = readExternal(context)
+        return (local + external).groupBy { it.id }.map { (_, copies) ->
+            copies.maxBy { it.updatedAtMs }
+        }.sortedByDescending { it.updatedAtMs }
     }
 
     fun get(context: Context, id: String): CachedSession? {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,80}")))
         val file = File(directory(context), "$id.json")
-        return runCatching { if (file.isFile) decode(file.readText()) else null }.getOrNull()
+        val local = runCatching { if (file.isFile) decode(file.readText()) else null }.getOrNull()
+        return local ?: readExternal(context).firstOrNull { it.id == id }
     }
 
     fun delete(context: Context, id: String): Boolean {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,80}")))
-        return File(directory(context), "$id.json").let { !it.exists() || it.delete() }
+        val local = File(directory(context), "$id.json").let { !it.exists() || it.delete() }
+        val external = runCatching {
+            val dir = externalDirectory(context) ?: return@runCatching true
+            dir.findFile("$id.json")?.delete() ?: true
+        }.getOrDefault(false)
+        return local && external
     }
 
     fun clearAll(context: Context): Int {
         val files = directory(context).listFiles().orEmpty().filter { it.isFile && it.extension == "json" }
-        return files.count { it.delete() }
+        val localDeleted = files.count { it.delete() }
+        runCatching {
+            externalDirectory(context)?.listFiles()?.filter { it.name?.endsWith(".json") == true }?.forEach { it.delete() }
+        }
+        return localDeleted
     }
 
     /** Imports the old single-session cache without deleting or modifying the legacy files. */
@@ -123,6 +142,49 @@ object SessionLibraryRepository {
         )
         return runCatching { save(context, record.copy(updatedAtMs = created)); true }.getOrDefault(false)
     }
+
+
+    fun setStorageTreeUri(context: Context, uri: Uri?) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(TREE_URI, uri?.toString())
+            .apply()
+    }
+
+    fun storageTreeUri(context: Context): Uri? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(TREE_URI, null)?.let(Uri::parse)
+
+    fun storageFolderName(context: Context): String? =
+        runCatching { DocumentFile.fromTreeUri(context, storageTreeUri(context) ?: return null)?.name }.getOrNull()
+
+    private fun externalDirectory(context: Context): DocumentFile? {
+        val tree = storageTreeUri(context) ?: return null
+        val root = DocumentFile.fromTreeUri(context, tree) ?: return null
+        if (!root.canWrite()) return null
+        return root.findFile(EXTERNAL_DIRECTORY) ?: root.createDirectory(EXTERNAL_DIRECTORY)
+    }
+
+    private fun writeExternal(context: Context, id: String, raw: String) {
+        val dir = externalDirectory(context) ?: return
+        val tempName = "$id.json.tmp"
+        val temp = dir.findFile(tempName) ?: dir.createFile("application/json", tempName) ?: return
+        context.contentResolver.openOutputStream(temp.uri, "wt")?.use { stream ->
+            stream.write(raw.toByteArray(Charsets.UTF_8))
+            stream.flush()
+        } ?: error("Could not write SAF cache")
+        dir.findFile("$id.json")?.delete()
+        if (!temp.renameTo("$id.json")) error("Could not finalize SAF cache")
+    }
+
+    private fun readExternal(context: Context): List<CachedSession> = runCatching {
+        val dir = externalDirectory(context) ?: return@runCatching emptyList()
+        dir.listFiles().filter { it.isFile && it.name?.endsWith(".json") == true }
+            .mapNotNull { file ->
+                runCatching {
+                    context.contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { decode(it.readText()) }
+                }.getOrNull()
+            }
+    }.getOrDefault(emptyList())
 
     private fun encode(session: CachedSession): String {
         val cues = JSONArray()

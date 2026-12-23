@@ -15,6 +15,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +59,20 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
     var status by remember { mutableStateOf<String?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmDeleteId by remember { mutableStateOf<String?>(null) }
+    var storageLabel by remember { mutableStateOf(SessionLibraryRepository.storageFolderName(context) ?: "พื้นที่ส่วนตัวของแอป") }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+                SessionLibraryRepository.setStorageTreeUri(context, uri)
+                storageLabel = SessionLibraryRepository.storageFolderName(context) ?: "พื้นที่ส่วนตัวของแอป"
+                status = "ตั้งค่าโฟลเดอร์ Cache แล้ว"
+                reload()
+            }.onFailure { status = "เลือกโฟลเดอร์ไม่สำเร็จ: ${it.message}" }
+        }
+    }
 
     fun reload() {
         scope.launch {
@@ -85,6 +102,15 @@ fun CacheExportScreen(modifier: Modifier = Modifier) {
     ) {
         Text("Subtitle Cache", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text("เก็บแต่ละ Session แยกกัน · ลบ Cache ไม่กระทบไฟล์ที่ Export แล้ว", fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("ตำแหน่ง Cache", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(storageLabel, fontSize = 11.sp)
+            }
+            Button(onClick = { folderPicker.launch(SessionLibraryRepository.storageTreeUri(context)) }) {
+                Text("เลือกโฟลเดอร์")
+            }
+        }
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
