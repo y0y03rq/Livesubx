@@ -334,6 +334,10 @@ class SubtitleOverlayController(
     }
 
     fun showInterimTranscript(interimText: String) {
+        val _rawSub = interimText
+        val interimText = com.livetranslate.app.data.SubtitleSanitizer.cleanTranslation(_rawSub)
+        if (_rawSub.isNotBlank() && interimText.isEmpty()) return
+
         if (minimizedToBubble || interimText.isBlank()) return
         outputView?.apply {
             alpha = 0.70f
