@@ -471,3 +471,136 @@ private fun NeonQuickCard(
         Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Booth.TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+        NeonCard(borderColor = if (running) Booth.Accent.copy(0.7f) else Booth.Border) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(if (running) "กำลังแปลซับไตเติลสด..." else stringResource(R.string.subtitle_hero_title), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Booth.TextMain)
+                        Text("${activeAsr.displayName} → ${activeTranslator.displayName} → ${stringResource(SupportedLanguages.labelResOf(settings.targetLanguageCode))}", fontSize = 12.sp, color = Booth.Accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    StatusPill(label = statusLabel, tone = tone)
+                }
+                if (session.message.isNotBlank()) {
+                    Text(session.message, fontSize = 12.sp, color = if (session.status == SessionBus.Status.Error) Booth.Danger else Booth.TextSub, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { if (running) onStop() else onStart() },
+                        modifier = Modifier.weight(1f).height(52.dp),
+                        colors = ButtonDefaults.buttonColors(color = if (running) Booth.Danger else Booth.Accent, contentColor = if (running) Color.White else Color(0xFF041016)),
+                    ) { Text(if (running) "⏹ หยุดแปลซับ" else "▶ เริ่มแปลซับสด", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    Button(
+                        onClick = onRestart,
+                        modifier = Modifier.height(52.dp),
+                        colors = ButtonDefaults.buttonColors(color = Color(0xFF1A2236), contentColor = Booth.TextMain),
+                        enabled = session.status != SessionBus.Status.Idle && session.status != SessionBus.Status.Stopped,
+                    ) { Text("↻", fontWeight = FontWeight.Bold, fontSize = 18.sp) }
+                }
+                if (!canDrawOverlays) Text("⚠️ " + stringResource(R.string.subtitle_need_overlay), color = Booth.Warning, fontSize = 12.sp)
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            NeonChipCard("🎙️ ถอดเสียง (ASR)", activeAsr.displayName, Booth.Accent, { if (!running) showAsrPicker = true }, Modifier.weight(1f))
+            NeonChipCard("🤖 แปลภาษา", activeTranslator.displayName, Booth.Violet, { if (!running) showTranslatorPicker = true }, Modifier.weight(1f))
+        }
+
+        if (!settings.geminiFlashTestMode) {
+            NeonCard(borderColor = Booth.Border) {
+                Row(modifier = Modifier.fillMaxWidth().clickable { showTargetPicker = true }.padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("🌐 แปลเป็นภาษา (แตะเปลี่ยน)", fontSize = 11.sp, color = Booth.TextSub)
+                        Spacer(Modifier.height(3.dp))
+                        Text(stringResource(SupportedLanguages.labelResOf(settings.targetLanguageCode)), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Booth.TextMain)
+                    }
+                    Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Booth.Success.copy(0.14f)).border(1.dp, Booth.Success.copy(0.5f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp)) {
+                        Text("◉ Media Only", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Booth.Success)
+                    }
+                }
+            }
+        }
+
+        if (session.outputPreview.isNotBlank() || session.inputPreview.isNotBlank()) {
+            NeonCard(borderColor = Booth.Accent.copy(0.35f)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("LIVE PREVIEW", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Booth.Accent)
+                    if (session.inputPreview.isNotBlank()) Text(session.inputPreview, fontSize = 13.sp, color = Booth.TextSub, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    if (session.outputPreview.isNotBlank()) Text(session.outputPreview, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Booth.TextMain, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
+        if ((session.canExport || cacheInfo != null) && !running) {
+            ExportPanel(fromCache = !session.canExport, cacheInfo = cacheInfo, message = exportMessage, onExport = onExportSession)
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+    if (showAsrPicker) {
+        ModalBottomSheet(onDismissRequest = { showAsrPicker = false }, containerColor = Booth.BgCard) {
+            Column(modifier = Modifier.padding(bottom = 24.dp)) {
+                Text("เลือก AI ถอดเสียง (ASR)", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Booth.TextMain, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                allAsrModels.forEach { m ->
+                    val sel = m.id == activeAsr.id
+                    Row(modifier = Modifier.fillMaxWidth().clickable { onSelectAsr(m); showAsrPicker = false }.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(m.displayName, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, color = if (sel) Booth.Accent else Booth.TextMain)
+                            Text(if (m.isOffline) "Offline · ดาวน์โหลดลงเครื่อง" else m.modelId, fontSize = 12.sp, color = Booth.TextSub)
+                        }
+                        if (sel) Text("✓", color = Booth.Accent, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTranslatorPicker) {
+        ModalBottomSheet(onDismissRequest = { showTranslatorPicker = false }, containerColor = Booth.BgCard) {
+            Column(modifier = Modifier.padding(bottom = 24.dp)) {
+                Text("เลือก AI แปลภาษา", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Booth.TextMain, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                allTranslatorModels.forEach { m ->
+                    val sel = m.id == activeTranslator.id
+                    Row(modifier = Modifier.fillMaxWidth().clickable { onSelectTranslator(m); showTranslatorPicker = false }.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(m.displayName, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, color = if (sel) Booth.Violet else Booth.TextMain)
+                            Text(m.modelId.ifBlank { m.baseUrl }, fontSize = 12.sp, color = Booth.TextSub)
+                        }
+                        if (sel) Text("✓", color = Booth.Violet, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTargetPicker) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val options: List<LanguageOption> = SupportedLanguages.targetOptions
+        val selected = settings.targetLanguageCode
+        ModalBottomSheet(onDismissRequest = { showTargetPicker = false }, sheetState = sheetState, containerColor = Booth.BgCard) {
+            Column(modifier = Modifier.padding(bottom = 24.dp)) {
+                Text(stringResource(R.string.subtitle_pick_target), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Booth.TextMain, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                LazyColumn(modifier = Modifier.heightIn(max = 520.dp)) {
+                    itemsIndexed(options) { _, option ->
+                        val selectedRow = option.code == selected
+                        Row(modifier = Modifier.fillMaxWidth().clickable { onTargetLanguage(option.code); showTargetPicker = false }.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(option.labelRes), modifier = Modifier.weight(1f), fontWeight = if (selectedRow) FontWeight.Bold else FontWeight.Normal, color = if (selectedRow) Booth.Accent else Booth.TextMain)
+                            if (selectedRow) Text(stringResource(R.string.subtitle_selected), color = Booth.Accent, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+@Composable
+private fun NeonCard(borderColor: Color, content: @Composable () -> Unit) {
+    Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Booth.BgCard).border(BorderStroke(1.dp, borderColor), RoundedCornerShape(18.dp))) { content() }
+}
+
+@Composable
+private fun NeonChipCard(title: String, value: String, accent: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.clip(RoundedCornerShape(16.dp)).background(Booth.BgCard).border(1.dp, accent.copy(0.45f), RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Text(title, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = accent)
+        Spacer(Modifier.height(4.dp))
+        Text(value, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Booth.TextMain)
+    }
+}

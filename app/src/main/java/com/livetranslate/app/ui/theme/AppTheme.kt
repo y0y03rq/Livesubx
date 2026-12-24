@@ -1,38 +1,37 @@
 package com.livetranslate.app.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
-import top.yukonga.miuix.kmp.theme.lightColorScheme
 
-/**
- * MIUIX light defaults:
- * - Scaffold page bg: colorScheme.surface = #F7F7F7 (gray)
- * - Card fill: colorScheme.surfaceContainer = White
- * Matches HyperOS/MIUI settings: gray page + white rounded groups.
- */
 object Booth {
-    val Accent = Color(0xFF3482FF) // MIUIX primary default
-    val AccentSoft = Color(0xFFEAF2FF)
-    val Success = Color(0xFF0F9F6E)
-    val Danger = Color(0xFFE94634)
-    val Warning = Color(0xFFD97706)
+    val Accent = Color(0xFF00E5FF)
+    val AccentSoft = Color(0xFF38BDF8)
+    val Violet = Color(0xFFA855F7)
+    val Success = Color(0xFF10B981)
+    val Danger = Color(0xFFFF3B6B)
+    val Warning = Color(0xFFF59E0B)
+    val BgDark = Color(0xFF07090F)
+    val BgCard = Color(0xFF111625)
+    val Border = Color(0xFF1E293B)
+    val TextMain = Color(0xFFF8FAFC)
+    val TextSub = Color(0xFF94A3B8)
 }
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
-    val colors = if (isSystemInDarkTheme()) {
-        darkColorScheme()
-    } else {
-        // Keep MIUIX gray surface + white surfaceContainer; only accent stays brand blue.
-        lightColorScheme(
-            primary = Booth.Accent,
-            onPrimary = Color.White,
-            primaryVariant = Booth.Accent,
-            onTertiaryContainer = Booth.Accent,
-        )
-    }
+    val colors = darkColorScheme(
+        primary = Booth.Accent,
+        onPrimary = Color(0xFF041016),
+        primaryVariant = Booth.Violet,
+        surface = Booth.BgDark,
+        onSurface = Booth.TextMain,
+        surfaceContainer = Booth.BgCard,
+        surfaceContainerHigh = Color(0xFF182035),
+        onSurfaceSecondary = Color(0xFFCBD5E1),
+        onSurfaceVariantSummary = Booth.TextSub,
+        outline = Booth.Border,
+    )
     MiuixTheme(colors = colors, content = content)
 }
